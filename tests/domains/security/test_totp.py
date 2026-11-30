@@ -2,7 +2,7 @@
 
 import uuid
 
-import orjson
+import msgspec
 import pyotp
 import pytest
 import pytest_asyncio
@@ -362,7 +362,7 @@ def backup_code_sessions(monkeypatch, sqlite_engine_factory):
                 user=User(username="alice", created_time=0.0),
                 secret=pyotp.random_base32(),
                 enabled=True,
-                backup_codes=orjson.dumps(hashes).decode("utf-8"),
+                backup_codes=msgspec.json.encode(hashes).decode("utf-8"),
             )
         )
     return sessions, hashes[1]
@@ -379,12 +379,12 @@ def test_backup_code_consumption_is_committed_and_reuse_preserves_remaining_code
 
     with sessions() as session:
         persisted = session.scalar(select(UserTotpCredential))
-        assert orjson.loads(persisted.backup_codes) == [remaining_hash]
+        assert msgspec.json.decode(persisted.backup_codes) == [remaining_hash]
         assert persisted.verify("deadbeef") is False
 
     with sessions() as session:
         persisted = session.scalar(select(UserTotpCredential))
-        assert orjson.loads(persisted.backup_codes) == [remaining_hash]
+        assert msgspec.json.decode(persisted.backup_codes) == [remaining_hash]
         assert persisted.enabled is True
 
 
@@ -394,7 +394,7 @@ def test_consuming_last_backup_code_commits_empty_list_and_keeps_totp_enabled(
 ):
     sessions, remaining_hash = backup_code_sessions
     with sessions.begin() as session:
-        session.scalar(select(UserTotpCredential)).backup_codes = orjson.dumps(
+        session.scalar(select(UserTotpCredential)).backup_codes = msgspec.json.encode(
             [remaining_hash]
         ).decode("utf-8")
 
@@ -403,6 +403,6 @@ def test_consuming_last_backup_code_commits_empty_list_and_keeps_totp_enabled(
 
     with sessions() as session:
         persisted = session.scalar(select(UserTotpCredential))
-        assert orjson.loads(persisted.backup_codes) == []
+        assert msgspec.json.decode(persisted.backup_codes) == []
         assert persisted.enabled is True
         assert persisted.verify("cafebabe") is False

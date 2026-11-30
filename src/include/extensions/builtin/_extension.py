@@ -43,7 +43,7 @@ _active_server: Server | None = None
 _CORE_COMPONENT_DISTRIBUTIONS = {
     "apscheduler": "APScheduler",
     "cryptography": "cryptography",
-    "orjson": "orjson",
+    "msgspec": "msgspec",
     "pluggy": "pluggy",
     "pydantic": "pydantic",
     "sqlalchemy": "SQLAlchemy",

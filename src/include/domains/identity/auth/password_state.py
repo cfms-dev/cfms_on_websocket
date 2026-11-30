@@ -2,7 +2,7 @@ import hashlib
 import time
 from dataclasses import asdict
 
-import orjson
+import msgspec
 from sqlalchemy.orm import Session
 
 from include.config.validation import PasswordPolicy
@@ -19,7 +19,7 @@ from include.providers.manager import ProviderManager
 
 def password_policy_digest(policy: PasswordPolicy) -> str:
     return hashlib.sha256(
-        orjson.dumps(asdict(policy), option=orjson.OPT_SORT_KEYS)
+        msgspec.json.encode(asdict(policy), order="deterministic")
     ).hexdigest()
 
 

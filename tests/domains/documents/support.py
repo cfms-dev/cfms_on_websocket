@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
-import orjson
+import msgspec
 import pytest
 from sqlalchemy.orm import sessionmaker
 from websockets.exceptions import ConnectionClosed
@@ -234,7 +234,7 @@ def _new_transfer_handler(connection_handler_cls, stream):
 
 def _sent_json_messages(stream):
     return [
-        orjson.loads(sent_payload.data)
+        msgspec.json.decode(sent_payload.data)
         for sent_payload in stream.sent_payloads
         if isinstance(sent_payload.data, bytes | bytearray | memoryview)
     ]

@@ -3,7 +3,7 @@ import os
 import re
 from types import SimpleNamespace
 
-import orjson
+import msgspec
 import pytest
 
 from include.transport.multiplexing import Frame, FrameType
@@ -110,7 +110,7 @@ class TestFileTransfer:
             {"action": "abort"},
         ):
             stream._put_incoming_frame(
-                Frame(1, FrameType.PROCESS, orjson.dumps(response))
+                Frame(1, FrameType.PROCESS, msgspec.json.encode(response))
             )
         test_client = CFMSTestClient()
         test_client.multiplexer = SimpleNamespace(open_stream=lambda: stream)
@@ -136,7 +136,7 @@ class TestFileTransfer:
             {"action": "transfer_complete", "data": {}},
         ):
             stream._put_incoming_frame(
-                Frame(1, FrameType.PROCESS, orjson.dumps(response))
+                Frame(1, FrameType.PROCESS, msgspec.json.encode(response))
             )
         test_client = CFMSTestClient()
         test_client.multiplexer = SimpleNamespace(open_stream=lambda: stream)
@@ -283,7 +283,7 @@ def test_upload_completion_is_committed_before_response(file_task_context):
 
     class CommitObservingStream(_FakeUploadStream):
         def send(self, data, frame_type=None, **kwargs):
-            message = orjson.loads(data)
+            message = msgspec.json.decode(data)
             if message.get("code") == 200:
                 with file_task_context.session() as session:
                     task = session.get(file_task_context.FileTask, task_id)

@@ -1003,7 +1003,7 @@ def _git_commit(repo_root: Path) -> str | None:
 
 def _component_versions() -> dict[str, str]:
     components = {}
-    for distribution in ("orjson", "pycryptodome", "websockets"):
+    for distribution in ("msgspec", "pycryptodome", "websockets"):
         try:
             components[distribution] = version(distribution)
         except PackageNotFoundError:

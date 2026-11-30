@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import jwt
-import orjson
+import msgspec
 import requests
 from authlib.integrations.requests_client import OAuth2Session
 from loguru import logger as log
@@ -184,14 +184,14 @@ def _load_cached_json(key: str) -> dict[str, Any] | None:
     if isinstance(raw, (bytes, bytearray, memoryview)):
         raw = bytes(raw)
     try:
-        return orjson.loads(raw)
-    except orjson.JSONDecodeError:
+        return msgspec.json.decode(raw)
+    except msgspec.DecodeError:
         _cache_delete(key)
         return None
 
 
 def _store_json(key: str, value: dict[str, Any], ttl: float, nx: bool = False) -> bool:
-    return _cache_set(key, orjson.dumps(value).decode("utf-8"), ttl=ttl, nx=nx)
+    return _cache_set(key, msgspec.json.encode(value).decode("utf-8"), ttl=ttl, nx=nx)
 
 
 def _fetch_discovery_document(issuer: str) -> dict[str, Any]:

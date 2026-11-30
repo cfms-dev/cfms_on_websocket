@@ -2,7 +2,7 @@
 
 import threading
 
-import orjson
+import msgspec
 from loguru import logger
 
 from include.domains.operations.commands.audit import log_audit
@@ -93,7 +93,7 @@ def run_claimed_execution(
         result_data = {} if result is None else result.data
         # Enforce the persistence contract at the task boundary and detach any
         # mutable result objects before storing or auditing them.
-        result_data = orjson.loads(orjson.dumps(result_data))
+        result_data = msgspec.json.decode(msgspec.json.encode(result_data))
         completed = complete_execution(claim, generation, result_data)
         if completed and (
             registration.user_schedulable or result is None or result.audit_success

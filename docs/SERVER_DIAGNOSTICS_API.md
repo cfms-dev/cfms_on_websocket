@@ -43,7 +43,7 @@ response is returned before the diagnostics permission check.
   "component_versions": {
     "apscheduler": "3.11.3",
     "cryptography": "50.0.0",
-    "orjson": "3.11.9",
+    "msgspec": "0.23.0",
     "pluggy": "1.6.0",
     "pydantic": "2.13.4",
     "sqlalchemy": "2.0.51",

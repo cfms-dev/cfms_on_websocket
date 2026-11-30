@@ -1,7 +1,7 @@
 import asyncio
 from types import SimpleNamespace
 
-import orjson
+import msgspec
 import pytest
 
 from include.transport.multiplexing import Frame, FrameType
@@ -101,7 +101,9 @@ async def test_file_protocol_waits_have_the_client_deadline(
     connection = SimpleNamespace(_send_frame=send)
     stream = AsyncStream(connection, 1)
     for response in responses:
-        stream._put_incoming_frame(Frame(1, FrameType.PROCESS, orjson.dumps(response)))
+        stream._put_incoming_frame(
+            Frame(1, FrameType.PROCESS, msgspec.json.encode(response))
+        )
     client = CFMSTestClient(response_timeout=0.01)
     client.multiplexer = SimpleNamespace(open_stream=lambda: stream)
     payload = tmp_path / "payload"
@@ -114,7 +116,7 @@ async def test_file_protocol_waits_have_the_client_deadline(
     with pytest.raises(TimeoutError, match="Stream recv timeout"):
         await transfer
 
-    assert orjson.loads(sent[0])["action"] == f"core.file.{operation}"
+    assert msgspec.json.decode(sent[0])["action"] == f"core.file.{operation}"
 
 
 @pytest.mark.asyncio
@@ -127,7 +129,7 @@ async def test_event_deadline_can_be_overridden():
 
     async def recv(timeout):
         observed.append(timeout)
-        return Frame(2, FrameType.PROCESS, orjson.dumps({"action": "changed"}))
+        return Frame(2, FrameType.PROCESS, msgspec.json.encode({"action": "changed"}))
 
     stream = SimpleNamespace(recv=recv)
     client = CFMSTestClient(response_timeout=0.01)

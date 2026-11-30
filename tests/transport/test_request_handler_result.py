@@ -267,7 +267,7 @@ def test_connection_handler_closes_websocket_before_post_disconnect(monkeypatch)
 
 
 def test_router_reports_safe_pydantic_request_validation_errors(monkeypatch):
-    import orjson
+    import msgspec
     from pydantic import Field, field_validator
 
     from include.transport import router
@@ -350,7 +350,7 @@ def test_router_reports_safe_pydantic_request_validation_errors(monkeypatch):
     assert b"private-label" not in response_data
     assert b"private-extra" not in response_data
 
-    response = orjson.loads(response_data)
+    response = msgspec.json.decode(response_data)
     assert isinstance(response.pop("timestamp"), float)
     assert response["code"] == 400
     assert set(response["data"]) == {"errors"}
@@ -754,3 +754,51 @@ def test_delete_totp_request_requires_a_credential(monkeypatch, request_data):
 
     with pytest.raises(ValidationError, match="password"):
         RequestDeleteTotpHandler.request_model.model_validate(request_data)
+
+
+def test_send_conclusion_encodes_primitive_subclasses():
+    import msgspec
+    import tomlkit
+
+    from include.transport.connection import send_conclusion
+    from include.transport.multiplexing import FrameType
+
+    class CustomStr(str):
+        pass
+
+    class CustomInt(int):
+        pass
+
+    class CustomFloat(float):
+        pass
+
+    toml_doc = tomlkit.parse('name = "local"\ncount = 3\nratio = 1.5\n')
+    sent_frames = []
+    stream = SimpleNamespace(
+        send=lambda data, frame_type: sent_frames.append((data, frame_type))
+    )
+
+    send_conclusion(
+        stream,
+        200,
+        {
+            CustomStr("str_key"): CustomStr("ok"),
+            "int_val": CustomInt(7),
+            "float_val": CustomFloat(2.5),
+            "toml": toml_doc,
+        },
+        CustomStr("done"),
+    )
+
+    assert len(sent_frames) == 1
+    raw_data, frame_type = sent_frames[0]
+    assert frame_type is FrameType.CONCLUSION
+    decoded = msgspec.json.decode(raw_data)
+    assert decoded["code"] == 200
+    assert decoded["data"] == {
+        "str_key": "ok",
+        "int_val": 7,
+        "float_val": 2.5,
+        "toml": {"name": "local", "count": 3, "ratio": 1.5},
+    }
+    assert isinstance(decoded["timestamp"], float)

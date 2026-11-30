@@ -111,7 +111,7 @@ class TestSystemManagement:
             for component, distribution in {
                 "apscheduler": "APScheduler",
                 "cryptography": "cryptography",
-                "orjson": "orjson",
+                "msgspec": "msgspec",
                 "pluggy": "pluggy",
                 "pydantic": "pydantic",
                 "sqlalchemy": "SQLAlchemy",

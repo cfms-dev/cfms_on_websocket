@@ -231,11 +231,11 @@ def test_public_key_challenge_cannot_transfer_to_replacement_account(
 def test_router_rejects_invalid_subject_as_authentication_error(
     identity_session, monkeypatch, subject
 ):
-    import orjson
+    import msgspec
 
     from include.transport import router
 
-    request = orjson.dumps(
+    request = msgspec.json.encode(
         {
             "action": "core.auth.token.refresh",
             "data": {},
@@ -250,7 +250,7 @@ def test_router_rejects_invalid_subject_as_authentication_error(
             )
         ),
         recv=lambda: SimpleNamespace(data=request),
-        send=lambda data, **kwargs: responses.append(orjson.loads(data)),
+        send=lambda data, **kwargs: responses.append(msgspec.json.decode(data)),
     )
     monkeypatch.setattr(
         router.LoginGuard,
@@ -270,7 +270,7 @@ def test_router_rejects_invalid_subject_as_authentication_error(
 def test_router_derives_identity_only_from_token(
     identity_session, monkeypatch, envelope_username
 ):
-    import orjson
+    import msgspec
 
     from include.domains.identity.handlers import auth
     from include.domains.security.guards import replay
@@ -297,8 +297,8 @@ def test_router_derives_identity_only_from_token(
                 remote_address=("192.0.2.1", 1), request=SimpleNamespace(headers={})
             )
         ),
-        recv=lambda: SimpleNamespace(data=orjson.dumps(request)),
-        send=lambda data, **kwargs: responses.append(orjson.loads(data)),
+        recv=lambda: SimpleNamespace(data=msgspec.json.encode(request)),
+        send=lambda data, **kwargs: responses.append(msgspec.json.decode(data)),
     )
     sessions = sessionmaker(bind=identity_session.bind)
     monkeypatch.setattr(router, "Session", sessions)

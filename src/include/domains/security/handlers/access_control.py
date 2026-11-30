@@ -3,7 +3,7 @@ import math
 import time
 from typing import Annotated, Any, Literal
 
-import orjson
+import msgspec
 from loguru import logger
 from pydantic import Field, StringConstraints, field_validator
 from sqlalchemy import Double, and_, asc, desc, literal, null, or_, select, union_all
@@ -174,7 +174,7 @@ def _contains_requester(
 def _publish_guard_event(payload: dict[str, Any]) -> None:
     try:
         ProviderManager().event_bus.publish(
-            LOGIN_GUARD_EVENT_CHANNEL, orjson.dumps(payload).decode()
+            LOGIN_GUARD_EVENT_CHANNEL, msgspec.json.encode(payload).decode()
         )
     except Exception:  # noqa: BLE001 - the database change is already committed.
         logger.exception(

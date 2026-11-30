@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cache
 
-import orjson
+import msgspec
 import pyotp
 import pytest
 from argon2 import PasswordHasher
@@ -27,7 +27,7 @@ def auth_material_factory() -> Callable[[str, str], AuthMaterial]:
             password_hash=hasher.hash(password),
             totp_secret=pyotp.random_base32(),
             backup_codes=codes,
-            backup_hashes=orjson.dumps(
+            backup_hashes=msgspec.json.encode(
                 [hasher.hash(code + pepper) for code in codes]
             ).decode("utf-8"),
         )

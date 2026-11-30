@@ -1,4 +1,4 @@
-import orjson
+import msgspec
 import pytest
 
 from include.transport.multiplexing import FrameType
@@ -15,7 +15,7 @@ async def test_invalid_request_returns_400_and_keeps_connection_usable(client, p
     await stream.send(payload)
 
     frame = await stream.recv(timeout=2)
-    response = orjson.loads(frame.data)
+    response = msgspec.json.decode(frame.data)
     assert frame.frame_type is FrameType.CONCLUSION
     assert response["code"] == 400
     assert response["data"] == {}

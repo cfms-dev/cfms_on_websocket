@@ -2,7 +2,7 @@ import secrets
 import time
 import uuid
 
-import orjson
+import msgspec
 import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
@@ -113,20 +113,20 @@ class UserTotpCredential(Base):
 
         if self.enabled and self.backup_codes:
             try:
-                hashed_codes = orjson.loads(self.backup_codes)
+                hashed_codes = msgspec.json.decode(self.backup_codes)
                 pepper = global_config["security"]["pepper"]
 
                 for hash_str in list(hashed_codes):
                     try:
                         if _password_hasher.verify(hash_str, token + pepper):
                             hashed_codes.remove(hash_str)
-                            self.backup_codes = orjson.dumps(hashed_codes).decode(
-                                "utf-8"
-                            )
+                            self.backup_codes = msgspec.json.encode(
+                                hashed_codes
+                            ).decode("utf-8")
                             return True
                     except VerifyMismatchError:
                         continue
-            except orjson.JSONDecodeError, ValueError:
+            except msgspec.DecodeError, ValueError:
                 pass
 
         return False

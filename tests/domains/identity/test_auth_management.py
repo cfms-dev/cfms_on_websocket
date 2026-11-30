@@ -5,7 +5,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
-import orjson
+import msgspec
 import pyotp
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
@@ -173,7 +173,7 @@ def test_inventory_contains_registered_pending_credentials_without_secrets(manag
     with management.sessions() as session:
         credential = session.get(UserTotpCredential, management.user_id)
         password = session.get(UserPasswordCredential, management.user_id)
-        serialized = orjson.dumps(data)
+        serialized = msgspec.json.encode(data)
         assert credential.secret.encode() not in serialized
         assert password.pass_hash.encode() not in serialized
         assert management.signing_key.encode() not in serialized
@@ -974,8 +974,8 @@ def password_router(management, monkeypatch):
                     request=SimpleNamespace(headers={}),
                 )
             ),
-            recv=lambda: SimpleNamespace(data=orjson.dumps(envelope)),
-            send=lambda data, **_kwargs: responses.append(orjson.loads(data)),
+            recv=lambda: SimpleNamespace(data=msgspec.json.encode(envelope)),
+            send=lambda data, **_kwargs: responses.append(msgspec.json.decode(data)),
         )
         router.handle_request(stream)
         assert len(responses) == 1

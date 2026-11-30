@@ -5,7 +5,7 @@ import uuid
 
 import jsonschema
 import jwt
-import orjson
+import msgspec
 from loguru import logger as log
 from pydantic import ValidationError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
@@ -432,7 +432,7 @@ def handle_request(stream: Stream):
             "message": "Your IP address is not permitted.",
             "timestamp": time.time(),
         }
-        stream.send(orjson.dumps(response), frame_type=FrameType.CONCLUSION)
+        stream.send(msgspec.json.encode(response), frame_type=FrameType.CONCLUSION)
         # Force-close the WebSocket connection.
         # 1008 is the WebSocket policy violation close code.
         stream.connection.close(code=1008, reason="IP address is not permitted")
@@ -440,7 +440,7 @@ def handle_request(stream: Stream):
 
     try:
         this_handler = ConnectionHandler(stream)
-    except orjson.JSONDecodeError:
+    except msgspec.DecodeError:
         send_conclusion(stream, 400, {}, "Invalid request JSON")
         return
     except jsonschema.ValidationError as error:
@@ -452,7 +452,7 @@ def handle_request(stream: Stream):
             "timestamp": time.time(),
         }
         stream.send(
-            orjson.dumps(
+            msgspec.json.encode(
                 response,
             ),
             frame_type=FrameType.CONCLUSION,

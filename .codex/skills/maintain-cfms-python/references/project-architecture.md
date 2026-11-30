@@ -18,7 +18,7 @@ Treat these as a repository snapshot, then re-read the live files before acting:
 - The server uses the threading API in `websockets.sync`, not an asyncio server architecture.
 - SQLAlchemy 2 manages persistence. SQLite is the common local/test engine; MySQL and PostgreSQL are configured alternatives.
 - Pluggy owns optional extension hooks. Provider base classes own storage, caching, and event backend variation.
-- `orjson` handles protocol serialization; `jsonschema` validates request shapes.
+- `msgspec` handles protocol serialization; `jsonschema` validates request shapes.
 - `uv.lock` is committed and records actual resolved versions. Minimum constraints in `pyproject.toml` are not the installed API version.
 - Ruff formatting and linting run through pre-commit. Project policy says not to invoke Ruff directly.
 - The project is security-sensitive and stateful. Uploads, access rules, tokens, throttles, deduplication, backups, and migrations contain business invariants that must not be guessed.

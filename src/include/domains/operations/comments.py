@@ -1,7 +1,7 @@
 import hashlib
 from typing import Annotated, Any, cast
 
-import orjson
+import msgspec
 from pydantic import StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.dialects.mysql import insert as mysql_insert
@@ -43,7 +43,7 @@ class CommentStore:
 
     @classmethod
     def _serialize(cls, text: str, data: dict[str, Any] | None) -> bytes:
-        return orjson.dumps({"data": data, "text": text}, option=orjson.OPT_SORT_KEYS)
+        return msgspec.json.encode({"data": data, "text": text}, order="deterministic")
 
     @classmethod
     def _digest(cls, serialized: bytes) -> bytes:
