@@ -31,7 +31,7 @@ RUNTIME_TREES = (
     "src/content/ssl/client",
 )
 FORBIDDEN_PREFIXES = (
-    ".codex/",
+    ".agents/",
     ".git/",
     ".github/",
     ".idea/",

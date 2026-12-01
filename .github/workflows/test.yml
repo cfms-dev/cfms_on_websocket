@@ -10,7 +10,7 @@ on:
       - "**/*.md"
       - "docs/**"
       - "changelog.d/**"
-      - ".codex/**"
+      - ".agents/**"
       - ".vscode/**"
       - ".gitignore"
   pull_request:
@@ -19,7 +19,7 @@ on:
       - "**/*.md"
       - "docs/**"
       - "changelog.d/**"
-      - ".codex/**"
+      - ".agents/**"
       - ".vscode/**"
       - ".gitignore"
   workflow_call:

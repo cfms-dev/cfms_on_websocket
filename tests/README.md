@@ -33,7 +33,7 @@ Before invoking pytest, follow `AGENTS.md`: account for any running development
 server and snapshot `src/app.db` if it exists:
 
 ```powershell
-uv run --locked python .codex/skills/maintain-cfms-python/scripts/snapshot_test_state.py
+uv run --locked python .agents/skills/maintain-cfms-python/scripts/snapshot_test_state.py
 ```
 
 Protect the printed snapshot directory; it can contain credentials. Restoration

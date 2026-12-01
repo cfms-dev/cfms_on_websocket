@@ -5,7 +5,7 @@
 - Authority and failure triage
 - Test design rules
 - Mocking and testability
-- CFMS test tiers and hazards
+- CFMS test tiers, isolation, and hazards
 - Safe execution
 - Review checklist
 
@@ -28,7 +28,7 @@ For a failure:
 2. Determine whether failure occurs in arrange, act, assert, or teardown. A fixture error is not evidence that the business behavior failed.
 3. Reproduce without unrelated fixtures/mocks where possible.
 4. Trace the actual contract through schema → handler → command/query/model → persistence/effect → response.
-5. Check patch namespace, leaked global state, clock/randomness, thread completion, database filters, transaction boundaries, and test order.
+5. Check patch namespace, leaked global state, clock/randomness, thread completion, database filters, transaction boundaries, GIL warnings, and test order.
 6. Classify the defect as production, test, environment, or unresolved contract.
 7. Change the owning side only. Never weaken a business invariant to satisfy a stale or incorrect assertion.
 
@@ -44,6 +44,8 @@ Assert observable behavior at the lowest useful layer:
 - handlers: response code/data, authorization, audit target, and committed effects;
 - integration client: public protocol behavior across the WebSocket boundary;
 - migrations: pre-upgrade data → upgrade → constraints/data → downgrade limitations.
+
+Assert response status codes and structured data (such as error types, field locations, identifiers, and persisted state). Never match response message text (`message`, validation `msg`, or authentication result messages) using equality, substrings, regular expressions, message constants, or whole-response comparisons; message text is not a stable contract and may only appear in failure diagnostics.
 
 Prefer one meaningful act per test. Parameterize genuine input/output partitions, not arbitrary line reduction. Keep expected values independent from the implementation algorithm.
 
@@ -61,7 +63,7 @@ Reject or rewrite tests with any of these defects:
 - broad assertions such as “code is not 500” when an exact outcome is specified;
 - snapshotting unstable fields wholesale when only a few contract fields matter.
 
-Use `pytest.raises(..., match=...)` for an expected exception and assert relevant postconditions. For partial success, assert both successful and failed members plus durable side effects. For security behavior, assert that sensitive detail is absent as well as the correct rejection.
+Use `pytest.raises(..., match=...)` for an expected internal Python exception and assert relevant postconditions. For partial success, assert both successful and failed members plus durable side effects. For security behavior, assert that sensitive detail is absent as well as the correct rejection.
 
 ## Mocking and testability
 
@@ -69,72 +71,72 @@ Prefer real pure-domain code, temporary files, disposable SQLite databases, exis
 
 Patch the name where the system under test looks it up, not necessarily where it was defined. Keep `raising=True` unless absence is the scenario under test. When using `unittest.mock`, prefer `autospec=True` / `spec_set` when safe so nonexistent APIs and wrong signatures fail; never use `create=True` merely to make a missing production API appear valid.
 
-Do not introduce dependency injection, a protocol, wrapper, clock class, repository, or helper solely because a test wants to patch one expression. First use an existing boundary, pass an already meaningful value (for example the established `now=` keyword on state transitions), or assert the observable result. Add an injectable dependency only when production also benefits from an explicit interchangeable dependency or deterministic domain input.
+Do not introduce dependency injection, a protocol, wrapper, clock class, repository, or helper solely because a test wants to patch one expression. First use an existing boundary, pass an already meaningful value (for example the established `now=` keyword on state transitions or `totp_time` fixture), or assert the observable result. Add an injectable dependency only when production also benefits from an explicit interchangeable dependency or deterministic domain input.
 
 Avoid patching SQLAlchemy query-chain internals. Prefer seeding rows and observing results. Patch a documented project boundary only when the test specifically verifies race/error translation that cannot be produced portably; keep that test alongside a behavioral database test.
 
-## CFMS test tiers and hazards
+## CFMS test tiers, isolation, and hazards
 
-The root `tests/conftest.py` has session-scoped fixtures that:
+Every test must have **exactly one** layer marker (`unit`, `component`, or `integration`); collection rejects missing/conflicting layer markers and rejects `unit` or `component` cases that depend on `server_process`.
 
-- write a test `src/config.toml` and later restore the original;
-- delete `src/init`, `src/app.db`, and `src/admin_password.txt` before server startup;
-- start a real server subprocess;
-- recreate runtime directories and state.
+- `unit`: pure decisions, serialization, and collaborators replaced at existing boundaries; no global config/database/server side effects.
+- `component`: real in-process SQLite, filesystem, archives, or handlers with disposable resources (`tmp_path` or in-memory SQLite).
+- `integration`: real subprocesses, WebSocket/HTTP connections, or external backends (`client`, `client_factory`, `server_process`, Redis/MySQL/PostgreSQL/S3).
+- `slow` / `stress`: additional cost or load annotations, not layer markers. Ordinary tests under `tests/stress/` check load tooling and belong to `unit` or `component`.
 
-Therefore any pytest invocation can collect/use fixtures that destroy the existing SQLite runtime database. Do not assume a single test file is harmless without reading its fixtures and imports.
+During test session setup, the suite copies server code and required resources to an isolated temporary `cfms-pytest-*` tree and patches runtime paths so import-time configuration and database initialization stay inside the disposable tree. Even with this isolation, follow `AGENTS.md` and `tests/README.md` by snapshotting `src/app.db` before running tests.
 
-Distinguish common tiers:
-
-- pure/unit tests: no global config/database/server import side effects;
-- disposable database tests: construct an engine/session against `tmp_path` or in-memory SQLite;
-- handler tests: patch a narrow transport boundary and use disposable persistence;
-- integration tests: use `client`, `authenticated_client`, factories, or `server_process` and start the real server;
-- migration tests: run Alembic/subprocesses against copied or temporary databases;
-- stress tests: explicit `tests/stress` commands, never part of routine validation.
-
-Do not use marker names as proof of tier; the declared `unit`, `integration`, `slow`, and `stress` markers are not consistently applied across the existing suite. Inspect fixtures directly.
-
-The suite and production code use threads. Join spawned threads or wait on an explicit event/state with a bounded timeout. Pytest helpers are not thread-safe when invoked concurrently. Tests that mutate globals cannot safely run in parallel without isolation.
+The suite and production code run on threads (including free-threaded `3.15t` builds). Join spawned threads or wait on an explicit event/barrier/state with a bounded timeout. Unhandled worker-thread or finalizer exceptions and GIL-reenabling `RuntimeWarning` fail the run. Pytest helpers are not thread-safe when invoked concurrently.
 
 ## Safe execution
 
-Before any pytest command:
+Before any test run:
 
-1. Stop or account for a running CFMS server. A concurrent writer can make both tests and restoration unsafe.
+1. Stop or account for a running CFMS server. A concurrent writer makes snapshots and restoration unsafe.
 2. If `src/app.db` exists, run:
 
-   ```powershell
-   uv run --locked python .codex/skills/maintain-cfms-python/scripts/snapshot_test_state.py
+   ```sh
+   uv run --locked python .agents/skills/maintain-cfms-python/scripts/snapshot_test_state.py
    ```
 
 3. Record and protect the printed directory; it may contain the database, configuration, and admin credential material.
-4. Run the narrowest node: `uv run --locked pytest tests/test_file.py::test_name`.
-5. Expand to the related file/domain only after the narrow result is understood.
-6. Run the full suite only when necessary because it is slower and broadens destructive state changes.
+4. Prefer host/MCP test runner tools when specified by `AGENTS.md`; otherwise run the narrowest node first:
+
+   ```sh
+   uv run --locked pytest tests/test_file.py::test_name
+   ```
+
+   Or check a layer budget with `tools/check_test_health.py` (see `tests/FIRST.md`):
+
+   ```sh
+   uv run --locked python tools/check_test_health.py run --profile unit --report test-results/unit.xml
+   ```
+
+5. Expand to the related file/layer only after the narrow result is understood.
+6. Run the full suite only when necessary.
 
 The snapshot script uses SQLite's online backup API so committed WAL content is included; it does not copy `-wal`/`-shm`, restore files, or overwrite the project. Restoration is a separate deliberate action and must not occur while a service is using the database.
 
-Do not run Ruff directly. If formatting/lint validation is warranted, run the repository pre-commit hooks and inspect their edits. Do not conceal dependency warnings with the repository's existing `--disable-warnings` pytest output setting; run a focused warning check when deprecation work is in scope and attribute each warning to project or dependency code.
+Do not run Ruff directly. If formatting/lint validation is warranted, run the repository pre-commit hooks and inspect their edits. Do not hide dependency or GIL warnings; run a focused warning check when deprecation or free-threading work is in scope and attribute each warning to project or dependency code.
 
 ## Review checklist
 
 - Does each new test fail against the defect/old behavior for the intended reason?
-- Does it assert a documented observable contract and durable postconditions?
+- Does every new or moved test declare exactly one layer marker (`unit`, `component`, or `integration`)?
+- Does it assert status codes and structured data rather than response message text?
 - Is the expected value independent from the implementation?
-- Are fixtures minimal, explicit, and cleaned up even on failure?
+- Are fixtures minimal, explicit, and cleaned up immediately on acquisition (`owned_entities`, context managers, `try/finally`)?
 - Is each patch applied where the name is looked up and limited in scope?
 - Would the test still be valuable after a private refactor?
 - Did any production-only abstraction appear solely to satisfy this test?
 - Does a failing existing test conflict with higher-authority business evidence?
-- Are race tests synchronized by state/events rather than timing luck?
-- Was the runtime database snapshotted before pytest and the location reported?
+- Are race tests synchronized by state/events/barriers rather than timing luck, with bounded joins?
+- Was the runtime database snapshotted before tests and the location reported?
 
 ## Primary sources
 
+- [tests/README.md](../../../../tests/README.md) and [tests/FIRST.md](../../../../tests/FIRST.md)
 - [pytest fixture design](https://docs.pytest.org/en/stable/explanation/fixtures.html)
 - [pytest monkeypatch guidance](https://docs.pytest.org/en/stable/how-to/monkeypatch.html)
 - [pytest flaky-test causes](https://docs.pytest.org/en/stable/explanation/flaky.html)
-- [`unittest.mock`: where to patch and autospec](https://docs.python.org/3.14/library/unittest.mock.html#where-to-patch)
-
-Pytest documents fixtures as explicit, modular contexts and warns that unrelated fixture dependencies obscure failures. Its flaky-test guide identifies uncontrolled system state, test-order dependence, global mutation, thread lifetime, and overly strict timing assertions as common causes. Python's mock docs warn that `create=True` can make tests pass against APIs that do not exist.
+- [`unittest.mock`: where to patch and autospec](https://docs.python.org/3.15/library/unittest.mock.html#where-to-patch)

@@ -13,12 +13,12 @@
 
 Treat these as a repository snapshot, then re-read the live files before acting:
 
-- `pyproject.toml` declares Python `>=3.14`; `.python-version` selects 3.14.
+- `pyproject.toml` declares Python `>=3.15`; CI tests both standard `3.15` and free-threaded `3.15t` builds (`pytest.ini` promotes GIL-reenabling `RuntimeWarning` to an error).
 - The package uses a `src/` layout with first-party package `include`.
 - The server uses the threading API in `websockets.sync`, not an asyncio server architecture.
-- SQLAlchemy 2 manages persistence. SQLite is the common local/test engine; MySQL and PostgreSQL are configured alternatives.
+- SQLAlchemy 2 manages persistence. SQLite is the common local/test engine; MySQL and PostgreSQL (`psycopg[c]`) are configured alternatives.
 - Pluggy owns optional extension hooks. Provider base classes own storage, caching, and event backend variation.
-- `msgspec` handles protocol serialization; `jsonschema` validates request shapes.
+- `msgspec` handles protocol serialization; `jsonschema` validates request shapes; `pydantic` validates typed models/settings.
 - `uv.lock` is committed and records actual resolved versions. Minimum constraints in `pyproject.toml` are not the installed API version.
 - Ruff formatting and linting run through pre-commit. Project policy says not to invoke Ruff directly.
 - The project is security-sensitive and stateful. Uploads, access rules, tokens, throttles, deduplication, backups, and migrations contain business invariants that must not be guessed.
@@ -71,10 +71,10 @@ Own settings loading, defaults, typed policy objects, and validation. Configurat
 - Make one layer clearly own each transaction. A reusable command/query receiving a `Session` normally participates in the caller's transaction and does not call `commit()`, `rollback()`, or `close()`.
 - Keep filesystem/provider side effects ordered with database commits according to the documented lifecycle. Do not claim atomicity across systems that do not share a transaction.
 - Use conditional `UPDATE` plus `rowcount`, unique constraints, or locks for competing state transitions. A prior `SELECT` is not a lock unless the database and query explicitly make it one.
-- Never pass one SQLAlchemy session between threads. Do not assume the GIL makes compound state changes safe.
+- Never pass one SQLAlchemy session between threads. Do not assume the GIL makes compound state changes safe—especially since `3.15t` runs without the GIL.
 - Preserve explicit locks around shared in-process collections and state managers.
 - Treat cleanup after acknowledgement as best effort with logging/retry; do not retroactively report client failure after a committed/acknowledged operation.
-- Do not leak live ORM objects beyond a session lifetime. The recent `ClaimedFileTask` immutable snapshot is the established pattern when transfer code needs selected data after expiring the ORM instance; it also hides the encryption key from `repr`.
+- Do not leak live ORM objects beyond a session lifetime. Immutable snapshots (such as `ClaimedFileTask`, which also hides sensitive keys from `repr`) are the established pattern when transfer code needs selected data after expiring the ORM instance.
 
 ## Abstraction decisions
 
@@ -101,7 +101,7 @@ Avoid these shapes without concrete evidence:
 
 ### Handlers and protocol
 
-Trace request schema → authentication/authorization → transaction → response → audit → extension hooks. Verify status code, response data, message sensitivity, and partial-success behavior. Do not expose internal risk reasons, secrets, paths, exception text, or identifiers beyond the documented contract.
+Trace request schema → authentication/authorization → transaction → response → audit → extension hooks. Verify status code, response data, sensitivity, and partial-success behavior. Do not expose internal risk reasons, secrets, paths, exception text, or identifiers beyond the documented contract.
 
 ### Database and migrations
 

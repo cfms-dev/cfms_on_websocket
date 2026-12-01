@@ -1,6 +1,6 @@
 ---
 name: maintain-cfms-python
-description: Maintain, implement, refactor, review, debug, or test Python code in the CFMS on WebSocket repository while preserving its architecture, business contracts, transaction boundaries, and test integrity. Use for changes to src/, tests/, tools/, Python dependencies, Alembic migrations, WebSocket handlers, SQLAlchemy queries/models, Pluggy extensions, providers, or Python-version policy; especially when a failing test, proposed abstraction, deprecation, Python 3.14+ feature, compatibility concern, or defensive check could tempt an agent to distort correct behavior or add unnecessary wrappers.
+description: Maintain, implement, refactor, review, debug, or test Python code in the CFMS on WebSocket repository while preserving its architecture, business contracts, transaction boundaries, and test integrity. Use for changes to src/, tests/, tools/, Python dependencies, Alembic migrations, WebSocket handlers, SQLAlchemy queries/models, Pluggy extensions, providers, or Python 3.15 / free-threaded (3.15t) runtime behavior; especially when a failing test, proposed abstraction, deprecation, concurrency edge case, or defensive check could tempt an agent to distort correct behavior or add unnecessary wrappers.
 ---
 
 # Maintain CFMS Python
@@ -13,12 +13,12 @@ Before changing code:
 
 1. Confirm the host OS and obey the nearest `AGENTS.md`.
 2. Inspect `git status` and preserve unrelated user changes.
-3. Read `pyproject.toml`, `.python-version`, `uv.lock`, relevant docs, the complete call path, nearby tests, and recent history when intent is unclear.
+3. Read `pyproject.toml`, `.python-version` (if present), `uv.lock`, relevant docs, the complete call path, nearby tests, and recent history when intent is unclear.
 4. Query exact installed versions with `importlib.metadata.version()` or the package's documented API. Do not infer behavior from a minimum dependency constraint.
-5. Use `rg` / `rg --files` to locate existing implementations, schemas, hooks, provider contracts, query helpers, and test fixtures.
+5. Use workspace search (`rg`, `git grep`, or host search tools) to locate existing implementations, schemas, hooks, provider contracts, query helpers, and test fixtures.
 6. State the contract being preserved or changed before choosing an implementation.
 
-Always read [project-architecture.md](references/project-architecture.md). Read [python-314-and-later.md](references/python-314-and-later.md) for syntax, typing, standard-library, deprecation, or compatibility work. Read [testing-integrity.md](references/testing-integrity.md) before adding, changing, running, or interpreting tests. Read [versioned-apis.md](references/versioned-apis.md) when touching dependencies or framework APIs.
+Always read [project-architecture.md](references/project-architecture.md). Read [python-315.md](references/python-315.md) for syntax, typing, standard-library, deprecation, or free-threaded (`3.15t`) work. Read [testing-integrity.md](references/testing-integrity.md) before adding, changing, running, or interpreting tests. Read [versioned-apis.md](references/versioned-apis.md) when touching dependencies or framework APIs.
 
 ## Choose the smallest coherent change
 
@@ -57,37 +57,38 @@ Inside a trusted call path, rely on established types and preconditions. Do not 
 
 Catch exceptions only where code can recover, roll back, clean up, translate into the protocol/domain vocabulary, isolate an extension, or add actionable context. Preserve causes with `raise ... from exc`. Allow unexpected failures to reach the existing top-level reporting boundary instead of converting them into empty results, false success, or silent fallbacks.
 
-## Apply Python 3.14 deliberately
+## Apply Python 3.15 deliberately
 
-Target the declared floor (`>=3.14`), not the newest interpreter installed elsewhere. Follow these defaults:
+Target the declared floor (`>=3.15`), including both standard `3.15` and free-threaded `3.15t` (GIL-disabled) builds. Follow these defaults:
 
-- Do not add `from __future__ import annotations`; the repository tests prohibit it and Python 3.14 evaluates annotations lazily.
-- Leave ordinary forward references unquoted. Keep explicit string annotations for Pluggy hook specs/implementations when their types exist only under `TYPE_CHECKING`; Pluggy registration calls `inspect.signature()` and can trigger evaluation on Python 3.14.
+- Do not add `from __future__ import annotations`; Python 3.15 evaluates annotations lazily by default.
+- Leave ordinary forward references unquoted. Keep explicit string annotations for Pluggy hook specs/implementations when their types exist only under `TYPE_CHECKING`; Pluggy registration calls `inspect.signature()` and can trigger evaluation.
 - Use `annotationlib.get_annotations()` for runtime annotation inspection rather than reading or mutating `__annotations__`.
 - Prefer built-in generics, `X | None`, modern type-parameter syntax, `Self`, `StrEnum`, and focused dataclasses when they clarify an existing contract.
 - Use `datetime.datetime.now(datetime.UTC).date()` for the current date and the `datetime.UTC` alias for UTC.
-- Do not adopt a new language or standard-library feature merely because it exists. Require a concrete readability, correctness, security, dependency, or performance benefit.
-- Do not use Python 3.15-only syntax or APIs while 3.15 is a prerelease and the project floor remains 3.14.
+- Keep explicit encodings (`encoding="utf-8"`) at protocol, configuration, archive, credential, subprocess, and other persistence/interchange boundaries even though UTF-8 mode is now the default.
+- Do not enable global `lazy import` for this stateful server; use explicit `lazy import`, `frozendict`, `sentinel`, comprehension unpacking, or `TypedDict` extensions only when a concrete correctness, startup, or readability benefit is demonstrated.
+- Treat `3.15t` free-threading seriously: never rely on the GIL for safety, never share a SQLAlchemy `Session` across threads, and do not introduce C extensions or patterns that trigger GIL re-enabling `RuntimeWarning`.
 
-Check the live Python deprecation index and the exact dependency version's official docs before calling an API deprecated. Do not churn code whose API is merely older-looking but still supported. Never depend on private implementation names when a public introspection API exists.
+Check the live Python deprecation index and the exact dependency version's official docs before calling an API deprecated. Do not churn code whose API is merely older-looking but still supported (such as `re.match()` vs `re.prefixmatch()`). Never depend on private implementation names when a public introspection API exists.
 
 ## Protect test truth
 
-For every behavior change, write the intended observable contract in plain language first. Add or update tests that would fail on the pre-change behavior for the intended reason. Prefer assertions on protocol results, persisted state, state transitions, emitted effects, and security invariants over assertions about private helper calls or SQL construction details.
+For every behavior change, write the intended observable contract in plain language first. Add or update tests that would fail on the pre-change behavior for the intended reason. Assert response status codes and structured data (identifiers, types, persisted state, emitted effects, security invariants)—never match response `message`, validation `msg`, or auth message text.
 
 When a test fails, do not immediately edit production code. Reproduce the smallest case, identify the authoritative contract, inspect setup/teardown and patch targets, and decide whether the defect is in production, the test, or the environment. If a test contradicts a verified business rule, correct the test and document the evidence; never make correct business code wrong to satisfy it.
 
-Reject tests that are tautological, assert only their own mocks, swallow the exception under test, duplicate the implementation to compute the expected value, always pass, or exist only to exercise a test-induced wrapper. Avoid sleeps as synchronization when an event, join, state transition, or bounded poll expresses the real condition.
+Reject tests that are tautological, assert only their own mocks, swallow the exception under test, duplicate the implementation to compute the expected value, always pass, or exist only to exercise a test-induced wrapper. Avoid sleeps as synchronization when an event, barrier, join, state transition, or bounded poll expresses the real condition.
 
 ## Validate safely and proportionally
 
-Do not run pytest before reading [testing-integrity.md](references/testing-integrity.md). The session fixture deletes and recreates runtime data. If `src/app.db` exists, create a consistent snapshot first:
+Do not run tests before reading [testing-integrity.md](references/testing-integrity.md). Ensure every new or moved test has exactly one layer marker (`unit`, `component`, or `integration`). If `src/app.db` exists, create a consistent snapshot first with [snapshot_test_state.py](scripts/snapshot_test_state.py):
 
-```powershell
-uv run --locked python .codex/skills/maintain-cfms-python/scripts/snapshot_test_state.py
+```sh
+uv run --locked python .agents/skills/maintain-cfms-python/scripts/snapshot_test_state.py
 ```
 
-Record the printed snapshot path. Run the narrowest relevant tests first with `uv run --locked pytest <path-or-node-id>`. Expand only when the change's dependency surface warrants it. Do not hide or globally suppress deprecation warnings; determine whether the project or a dependency owns each warning.
+Record the printed snapshot path. Prefer host/MCP test runner tools when specified by `AGENTS.md`, or run the narrowest relevant tests first with `uv run --locked pytest <path-or-node-id>` (or `uv run --locked python tools/check_test_health.py run --profile <layer>`). Expand only when the change's dependency surface warrants it. Do not hide or globally suppress deprecation or GIL warnings; determine whether the project or a dependency owns each warning.
 
 Do not run Ruff directly. Run the repository's pre-commit hooks only when appropriate, then inspect every automatic edit. For Alembic changes, first run `uv run alembic revision --autogenerate`, then edit the generated revision and test both upgrade and downgrade against disposable data.
 
@@ -95,7 +96,7 @@ Before handing off:
 
 1. Review the diff for unrelated churn, redundant comments, speculative compatibility, wrapper-only functions, widened exception handling, and accidental contract changes.
 2. Confirm tests assert behavior rather than the implementation shape introduced by the patch.
-3. Report commands run, results, warnings, skipped validation, and the runtime snapshot path.
+3. Report commands/tools run, results, warnings, skipped validation, and the runtime snapshot path.
 4. Distinguish verified facts from remaining assumptions.
 
 ## Resolve common conflicts

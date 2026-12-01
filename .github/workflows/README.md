@@ -8,7 +8,7 @@ This workflow runs the pytest test suite automatically when:
 - A release needs tests for a commit without an existing test run
 
 Pushes and pull requests do not start this workflow when every changed file is
-Markdown, is under `docs/`, `changelog.d/`, `.codex/`, or `.vscode/`, or is the
+Markdown, is under `docs/`, `changelog.d/`, `.agents/`, or `.vscode/`, or is the
 root `.gitignore`. A change to any other file starts the full workflow, including
 when documentation and source changes are mixed. Calls from `release.yml` are
 never path-filtered.
