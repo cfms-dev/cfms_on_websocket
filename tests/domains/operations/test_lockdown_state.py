@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
 
-import orjson
+import msgspec
 import pytest
 import tomlkit
 from pydantic import ValidationError
@@ -892,7 +892,7 @@ def _run_lockdown_process(runtime_dir: Path, action: str) -> dict:
     source_dir = Path(__file__).resolve().parents[3] / "src"
     script = """
 import sys
-import orjson
+import msgspec
 from pathlib import Path
 from include.config import paths
 
@@ -911,7 +911,7 @@ if sys.argv[1] == "enable":
     apply_lockdown(True, "Restart persistence")
 elif sys.argv[1] == "disable":
     apply_lockdown(False)
-print(orjson.dumps(lockdown_state_manager.get_state().as_response_data()).decode())
+print(msgspec.json.encode(lockdown_state_manager.get_state().as_response_data()).decode())
 """
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(source_dir)
@@ -924,7 +924,7 @@ print(orjson.dumps(lockdown_state_manager.get_state().as_response_data()).decode
         text=True,
         timeout=30,
     )
-    return orjson.loads(result.stdout.strip().splitlines()[-1])
+    return msgspec.json.decode(result.stdout.strip().splitlines()[-1])
 
 
 @pytest.mark.integration

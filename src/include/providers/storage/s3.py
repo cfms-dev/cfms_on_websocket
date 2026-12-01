@@ -10,7 +10,7 @@ lazy from collections.abc import Buffer, Callable
 lazy from types import TracebackType
 
 import boto3
-import orjson
+import msgspec
 from botocore.config import Config
 from botocore.exceptions import ClientError
 lazy from botocore.response import StreamingBody
@@ -136,8 +136,8 @@ class S3ResumableUpload(ResumableUpload):
             return
 
         try:
-            parts = orjson.loads(self.checkpoint_data)
-        except orjson.JSONDecodeError as exc:
+            parts = msgspec.json.decode(self.checkpoint_data)
+        except msgspec.DecodeError as exc:
             raise ValueError("S3 multipart upload checkpoint is invalid") from exc
 
         if not isinstance(parts, list):
@@ -213,7 +213,7 @@ class S3ResumableUpload(ResumableUpload):
             }
         )
         self.offset += self._buffer_size
-        self.checkpoint_data = orjson.dumps(self._parts).decode()
+        self.checkpoint_data = msgspec.json.encode(self._parts).decode()
         if self._checkpoint_callback is not None:
             self._checkpoint_callback(self.checkpoint_data)
         self._buffer.close()

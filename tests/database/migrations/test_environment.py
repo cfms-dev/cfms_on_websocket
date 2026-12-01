@@ -119,7 +119,7 @@ def test_offline_migrations_use_configured_dialect(monkeypatch, database_type):
     ("database_type", "drivername", "port"),
     [
         ("mysql", "mysql+mysqlconnector", 3306),
-        ("postgresql", "postgresql+psycopg2", 5432),
+        ("postgresql", "postgresql+psycopg", 5432),
     ],
 )
 def test_online_migrations_use_configured_external_database(

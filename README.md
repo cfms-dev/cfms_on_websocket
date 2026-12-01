@@ -48,6 +48,12 @@ uv sync --locked --extra mysql
 uv sync --locked --extra postgresql
 ```
 
+The `postgresql` extra uses `psycopg[c]` (compatible with both standard and
+free-threaded Python 3.15) and compiles its C extension during installation;
+it requires a C compiler and PostgreSQL client development headers (`libpq` /
+`pg_config`, such as `libpq-dev` on Debian/Ubuntu or PostgreSQL development
+libraries with MSVC build tools on Windows).
+
 Distributed scheduling also requires `--extra ext-scheduling-cluster`. See the
 [scheduling guide](docs/SCHEDULING.md) for details.
 

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import orjson
+import msgspec
 from Crypto.Cipher import AES
 from loguru import logger as log
 from websockets.asyncio.client import ClientConnection, connect
@@ -322,8 +322,8 @@ class CFMSTestClient:
             raise TypeError("Unsupported frame data type")
 
         try:
-            return orjson.loads(raw)
-        except orjson.JSONDecodeError:
+            return msgspec.json.decode(raw)
+        except msgspec.DecodeError:
             # If not JSON, return raw string
             return raw.decode("utf-8", errors="ignore")
 
@@ -353,7 +353,7 @@ class CFMSTestClient:
                 request["nonce"] = secrets.token_hex(16)
                 request["timestamp"] = time.time()
 
-        await stream.send(orjson.dumps(request))
+        await stream.send(msgspec.json.encode(request))
         frame = await stream.recv(timeout=self.response_timeout)
         return frame
 
@@ -405,7 +405,7 @@ class CFMSTestClient:
                 raise RuntimeError("Request requires an authentication responder")
             answer = await auth_responder(payload)
             await stream.send(
-                orjson.dumps(
+                msgspec.json.encode(
                     {
                         "action": "auth_response",
                         "interaction_id": payload["data"]["interaction_id"],
@@ -422,8 +422,8 @@ class CFMSTestClient:
         # If not dict, try to parse it as JSON again
         if isinstance(payload, str):
             try:
-                return orjson.loads(payload)
-            except orjson.JSONDecodeError as e:
+                return msgspec.json.decode(payload)
+            except msgspec.DecodeError as e:
                 raise RuntimeError(f"Invalid response from server: {e}") from e
 
         raise RuntimeError("Unexpected response format from server")
@@ -453,7 +453,7 @@ class CFMSTestClient:
             raise RuntimeError("Not connected to server. Call connect() first.")
 
         stream = self.multiplexer.open_stream()
-        await stream.send(orjson.dumps(request))
+        await stream.send(msgspec.json.encode(request))
 
         frame = await stream.recv(timeout=self.response_timeout)
         payload = await self._parse_frame_data(frame)
@@ -462,8 +462,8 @@ class CFMSTestClient:
             return payload
         if isinstance(payload, str):
             try:
-                return orjson.loads(payload)
-            except orjson.JSONDecodeError as e:
+                return msgspec.json.decode(payload)
+            except msgspec.DecodeError as e:
                 raise RuntimeError(f"Invalid response from server: {e}") from e
 
         raise RuntimeError("Unexpected response format from server")
@@ -1073,12 +1073,8 @@ class CFMSTestClient:
             if recv_frame is None:
                 break
             raw_reply = recv_frame.data
-            if isinstance(raw_reply, bytes):
-                msg = orjson.loads(raw_reply.decode("utf-8"))
-            elif isinstance(raw_reply, memoryview):
-                msg = orjson.loads(raw_reply.tobytes().decode("utf-8"))
-            elif isinstance(raw_reply, str):
-                msg = orjson.loads(raw_reply)
+            if isinstance(raw_reply, bytes | bytearray | memoryview | str):
+                msg = msgspec.json.decode(raw_reply)
             else:
                 msg = raw_reply
 
@@ -1252,7 +1248,7 @@ class CFMSTestClient:
 
     #     # Send the request for file metadata
     #     self.websocket.send(
-    #         orjson.dumps(
+    #         msgspec.json.encode(
     #             {
     #                 "action": "download_file",
     #                 "data": {"task_id": task_id},
@@ -1262,7 +1258,7 @@ class CFMSTestClient:
     #     )
 
     #     # Receive file metadata from the server
-    #     response = orjson.loads(self.websocket.recv())
+    #     response = msgspec.json.decode(self.websocket.recv())
     #     if response["action"] != "transfer_file":
     #         raise ValueError("Invalid action received for file transfer")
 
@@ -1293,7 +1289,7 @@ class CFMSTestClient:
     #             if not data:
     #                 raise ValueError("Received empty data from server")
 
-    #             data_json: dict = orjson.loads(data)
+    #             data_json: dict = msgspec.json.decode(data)
 
     #             index = data_json["data"].get("index")
     #             if index == 0:
@@ -1316,7 +1312,7 @@ class CFMSTestClient:
 
     #         # Get decryption information
     #         decrypted_data = await self.recv()
-    #         decrypted_data_json: dict = orjson.loads(decrypted_data)
+    #         decrypted_data_json: dict = msgspec.json.decode(decrypted_data)
 
     #         aes_key = base64.b64decode(decrypted_data_json["data"].get("key"))
     #         tag = base64.b64decode(decrypted_data_json["data"].get("tag"))

@@ -17,13 +17,13 @@ dependencies = [
     "sqlalchemy>=2.0.44",
     "tomlkit>=0.13.3",
     "websockets>=15.0.1",
-    "orjson>=3.11.7",
     "packaging>=26.3",
     "pluggy>=1.6.0",
     "loguru>=0.7.3",
     "watchdog>=6.0.0",
     "pydantic>=2.13.4",
     "cacl-compiler @ git+https://github.com/cfms-dev/cacl.git#subdirectory=packages/cacl-compiler",
+    "msgspec>=0.23.0",
 ]
 
 [project.optional-dependencies]
@@ -35,7 +35,7 @@ mysql = [
     "mysql-connector-python>=9.6.0",
 ]
 postgresql = [
-    "psycopg2-binary>=2.9.12",
+    "psycopg[c]>=3.3.9",
 ]
 ext-oidc-sso = [
     "authlib>=1.7.2",

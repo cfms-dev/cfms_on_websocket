@@ -1,17 +1,34 @@
-import uuid
+from contextlib import nullcontext
 from types import SimpleNamespace
 
-import jwt
 import pytest
-from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
+lazy import jwt
+lazy import msgspec
+lazy from pydantic import Field, ValidationError, field_validator, model_validator
+lazy from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 from include.domains.identity.tokens import TokenPurpose
+lazy from include.domains.access.permissions import Permissions
+lazy from include.domains.identity.handlers import auth
+lazy from include.domains.identity.handlers.auth import RequestLoginHandler
+lazy from include.domains.security.guards.login import (
+    ThrottleDecision,
+    ThrottleScope,
+)
+lazy from include.domains.security.guards.request_rate_control import (
+    RequestRateControlDecision,
+)
+lazy from include.domains.security.handlers import totp
+lazy from include.domains.security.handlers.totp import RequestDeleteTotpHandler
+lazy from include.transport import router
+lazy from include.transport.connection import send_conclusion
+lazy from include.transport.multiplexing import FrameType
+lazy from include.transport.request_handler import RequestDataModel, Result
 
 pytestmark = pytest.mark.unit
-TARGET_USER_ID = uuid.UUID("aabbccdd-0000-4000-8000-000000000001")
 
 
-def _allow_routed_request(monkeypatch, router):
+def _allow_routed_request(monkeypatch):
     hook = SimpleNamespace(
         ext_before_request=lambda **_kwargs: None,
         ext_post_request=lambda **_kwargs: None,
@@ -35,7 +52,7 @@ def _allow_routed_request(monkeypatch, router):
     monkeypatch.setattr(router, "pm", SimpleNamespace(hook=hook))
 
 
-def _capture_pool_overload(monkeypatch, router, retry_after_seconds):
+def _capture_pool_overload(monkeypatch, retry_after_seconds):
     responses = []
     released = []
     monkeypatch.setattr(
@@ -60,10 +77,11 @@ def _capture_pool_overload(monkeypatch, router, retry_after_seconds):
     return responses, released
 
 
-def test_log_handler_result_maps_all_audit_fields(monkeypatch):
-    from include.transport import router
-    from include.transport.request_handler import Result
+def _throttled_decision():
+    return ThrottleDecision(False, ThrottleScope.ACCOUNT, retry_after_seconds=45)
 
+
+def test_log_handler_result_maps_all_audit_fields(monkeypatch):
     calls = []
 
     def fake_log_audit(
@@ -111,11 +129,6 @@ def test_log_handler_result_maps_all_audit_fields(monkeypatch):
 
 
 def test_router_returns_429_before_constructing_rate_limited_handler(monkeypatch):
-    from include.domains.security.guards.request_rate_control import (
-        RequestRateControlDecision,
-    )
-    from include.transport import router
-
     responses = []
 
     class FakeConnectionHandler:
@@ -165,8 +178,6 @@ def test_router_returns_429_before_constructing_rate_limited_handler(monkeypatch
 
 
 def test_router_closes_multiplexer_with_policy_violation_for_denied_ip(monkeypatch):
-    from include.transport import router
-
     close_calls = []
 
     class FakeConnection:
@@ -196,8 +207,6 @@ def test_router_closes_multiplexer_with_policy_violation_for_denied_ip(monkeypat
 
 
 def test_connection_handler_closes_websocket_before_post_disconnect(monkeypatch):
-    from include.transport import router
-
     events = []
 
     class FakeWebSocket:
@@ -267,14 +276,6 @@ def test_connection_handler_closes_websocket_before_post_disconnect(monkeypatch)
 
 
 def test_router_reports_safe_pydantic_request_validation_errors(monkeypatch):
-    import orjson
-    from pydantic import Field, field_validator
-
-    from include.transport import router
-    from include.transport.connection import send_conclusion
-    from include.transport.multiplexing import FrameType
-    from include.transport.request_handler import RequestDataModel
-
     sent_frames = []
 
     class NestedRequest(RequestDataModel):
@@ -350,7 +351,7 @@ def test_router_reports_safe_pydantic_request_validation_errors(monkeypatch):
     assert b"private-label" not in response_data
     assert b"private-extra" not in response_data
 
-    response = orjson.loads(response_data)
+    response = msgspec.json.decode(response_data)
     assert isinstance(response.pop("timestamp"), float)
     assert response["code"] == 400
     assert set(response["data"]) == {"errors"}
@@ -379,8 +380,6 @@ def test_router_reports_safe_pydantic_request_validation_errors(monkeypatch):
     ],
 )
 def test_router_rejects_exchange_without_valid_target(monkeypatch, target):
-    from include.transport import router
-
     data = {"method": "totp", "data": {"token": "unused"}}
     if target is not None:
         data["target_purpose"] = target
@@ -398,7 +397,7 @@ def test_router_rejects_exchange_without_valid_target(monkeypatch, target):
         def conclude_request(self, code, data, message):
             responses.append((code, data))
 
-    _allow_routed_request(monkeypatch, router)
+    _allow_routed_request(monkeypatch)
     monkeypatch.setattr(router, "ConnectionHandler", FakeConnectionHandler)
 
     router.handle_request(SimpleNamespace(connection=SimpleNamespace(_ws=object())))
@@ -416,11 +415,6 @@ def test_router_rejects_exchange_without_valid_target(monkeypatch, target):
 def test_router_passes_validated_model_and_keeps_original_dict(
     monkeypatch, mutate_in_hook
 ):
-    from pydantic import model_validator
-
-    from include.transport import router
-    from include.transport.request_handler import RequestDataModel
-
     request_data = {"value": 1}
     handled_data = []
     validated_requests = []
@@ -496,8 +490,6 @@ def test_router_passes_validated_model_and_keeps_original_dict(
 
 
 def test_request_admission_is_released_when_handler_raises(monkeypatch):
-    from include.transport import router
-
     released = []
     connection = object()
     stream = SimpleNamespace(connection=connection)
@@ -519,8 +511,6 @@ def test_request_admission_is_released_when_handler_raises(monkeypatch):
 
 
 def test_authentication_pool_timeout_returns_retryable_503(monkeypatch):
-    from include.transport import router
-
     class FakeConnectionHandler:
         def __init__(self, _stream):
             self.request = {
@@ -540,9 +530,9 @@ def test_authentication_pool_timeout_returns_retryable_503(monkeypatch):
         raise SQLAlchemyTimeoutError("database pool exhausted")
 
     monkeypatch.setattr(router, "ConnectionHandler", FakeConnectionHandler)
-    _allow_routed_request(monkeypatch, router)
+    _allow_routed_request(monkeypatch)
     monkeypatch.setattr(router, "Session", unavailable_session)
-    responses, released = _capture_pool_overload(monkeypatch, router, 3)
+    responses, released = _capture_pool_overload(monkeypatch, 3)
     connection = SimpleNamespace(_ws=object())
     stream = SimpleNamespace(connection=connection)
 
@@ -555,8 +545,6 @@ def test_authentication_pool_timeout_returns_retryable_503(monkeypatch):
 
 
 def test_handler_pool_timeout_bypasses_generic_500_and_returns_503(monkeypatch):
-    from include.transport import router
-
     reported_errors = []
 
     class FakeConnectionHandler:
@@ -585,11 +573,11 @@ def test_handler_pool_timeout_bypasses_generic_500_and_returns_503(monkeypatch):
             raise SQLAlchemyTimeoutError("database pool exhausted")
 
     monkeypatch.setattr(router, "ConnectionHandler", FakeConnectionHandler)
-    _allow_routed_request(monkeypatch, router)
+    _allow_routed_request(monkeypatch)
     monkeypatch.setitem(
         router.available_functions, "pool_timeout_action", PoolTimeoutHandler
     )
-    responses, released = _capture_pool_overload(monkeypatch, router, 2)
+    responses, released = _capture_pool_overload(monkeypatch, 2)
     connection = SimpleNamespace(_ws=object())
     stream = SimpleNamespace(connection=connection)
 
@@ -603,8 +591,6 @@ def test_handler_pool_timeout_bypasses_generic_500_and_returns_503(monkeypatch):
 
 
 def test_non_pool_handler_failure_keeps_generic_500_response(monkeypatch):
-    from include.transport import router
-
     reported_errors = []
 
     class FakeConnectionHandler:
@@ -631,7 +617,7 @@ def test_non_pool_handler_failure_keeps_generic_500_response(monkeypatch):
             raise RuntimeError("handler failed")
 
     monkeypatch.setattr(router, "ConnectionHandler", FakeConnectionHandler)
-    _allow_routed_request(monkeypatch, router)
+    _allow_routed_request(monkeypatch)
     monkeypatch.setitem(router.available_functions, "failing_action", FailingHandler)
     stream = SimpleNamespace(connection=SimpleNamespace(_ws=object()))
 
@@ -645,14 +631,6 @@ def test_non_pool_handler_failure_keeps_generic_500_response(monkeypatch):
 
 
 def test_login_throttled_response_returns_result(monkeypatch):
-    from include.domains.identity.handlers import auth
-    from include.domains.identity.handlers.auth import RequestLoginHandler
-    from include.domains.security.guards.login import (
-        ThrottleDecision,
-        ThrottleScope,
-    )
-    from include.transport.request_handler import Result
-
     responses = []
     handler = SimpleNamespace(
         user_id=None,
@@ -683,22 +661,7 @@ def test_login_throttled_response_returns_result(monkeypatch):
     ]
 
 
-def _throttled_decision():
-    from include.domains.security.guards.login import (
-        ThrottleDecision,
-        ThrottleScope,
-    )
-
-    return ThrottleDecision(False, ThrottleScope.ACCOUNT, retry_after_seconds=45)
-
-
 def test_delete_totp_password_check_uses_authentication_throttle(monkeypatch):
-    from contextlib import nullcontext
-
-    from include.domains.access.permissions import Permissions
-    from include.domains.security.handlers import totp
-    from include.domains.security.handlers.totp import RequestDeleteTotpHandler
-
     responses = []
     handler = SimpleNamespace(
         user_id="alice",
@@ -734,9 +697,7 @@ def test_delete_totp_password_check_uses_authentication_throttle(monkeypatch):
     assert responses[0][0][1] == {"retry_after_seconds": 45}
 
 
-def test_delete_totp_request_accepts_a_credential(monkeypatch):
-    from include.domains.security.handlers.totp import RequestDeleteTotpHandler
-
+def test_delete_totp_request_accepts_a_credential():
     request = RequestDeleteTotpHandler.request_model.model_validate(
         {"password": "secret"}
     )
@@ -747,10 +708,6 @@ def test_delete_totp_request_accepts_a_credential(monkeypatch):
 @pytest.mark.parametrize(
     "request_data", [{}, {"password": None}], ids=["missing", "null"]
 )
-def test_delete_totp_request_requires_a_credential(monkeypatch, request_data):
-    from pydantic import ValidationError
-
-    from include.domains.security.handlers.totp import RequestDeleteTotpHandler
-
+def test_delete_totp_request_requires_a_credential(request_data):
     with pytest.raises(ValidationError, match="password"):
         RequestDeleteTotpHandler.request_model.model_validate(request_data)

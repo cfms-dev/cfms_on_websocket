@@ -6,7 +6,7 @@ import threading
 from collections.abc import Iterator, Mapping
 from typing import Any, Final
 
-from tomlkit import TOMLDocument, dumps, parse
+from tomlkit import dumps, parse
 
 from include.config.paths import EXECUTABLE_ABSPATH
 from include.config.validation import parse_config_document
@@ -29,7 +29,7 @@ class GlobalConfig(Mapping[str, Any]):
             return
 
         self._config_path = pathlib.Path(config_path).resolve()
-        self._data: TOMLDocument
+        self._data: dict[str, Any]
         self._lock = threading.Lock()
 
         self._load()
@@ -73,7 +73,7 @@ class GlobalConfig(Mapping[str, Any]):
 
     def _load(self):
         with open(self._config_path, encoding="utf-8") as f:
-            new_data = parse_config_document(f.read())
+            new_data = parse_config_document(f.read()).unwrap()
 
         with self._lock:
             self._data = new_data

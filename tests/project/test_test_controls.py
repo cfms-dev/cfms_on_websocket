@@ -24,6 +24,10 @@ def test_repository_pytest_configuration_is_active(pytestconfig):
         marker.split(":", 1)[0] for marker in pytestconfig.getini("markers")
     }
     assert {"unit", "component", "integration", "stress"} <= registered_markers
+    assert (
+        r"error:The global interpreter lock \(GIL\) has been enabled.*:RuntimeWarning"
+        in pytestconfig.getini("filterwarnings")
+    )
 
 
 @pytest.mark.integration
@@ -184,3 +188,41 @@ def test_health_command_runs_without_git_history_or_calibration_files(tmp_path):
     assert summary["executed"] == 1
     assert summary["returncode"] == summary["pytest_returncode"] == 0
     assert summary["limit_seconds"] == 30
+
+
+@pytest.mark.integration
+def test_gil_reenable_warning_fails_the_run(tmp_path):
+    probe = tmp_path / "test_gil_warning.py"
+    probe.write_text(
+        "import warnings\n"
+        "import pytest\n"
+        "@pytest.mark.unit\n"
+        "def test_probe():\n"
+        "    warnings.warn(\n"
+        "        'The global interpreter lock (GIL) has been enabled to load module fake_ext',\n"
+        "        RuntimeWarning,\n"
+        "    )\n",
+        encoding="utf-8",
+    )
+    report = tmp_path / "gil-warning.xml"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-c",
+            str(PROJECT_ROOT / "pytest.ini"),
+            str(probe),
+            "-q",
+            f"--junitxml={report}",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    cases = ET.parse(report).findall(".//testcase")
+    assert len(cases) == 1
+    assert cases[0].find("failure") is not None or cases[0].find("error") is not None

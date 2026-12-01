@@ -3,7 +3,7 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
-import orjson
+import msgspec
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -269,7 +269,7 @@ def test_banned_subnet_mutation_refreshes_guard_through_local_event(
     _, response = _call(handler_class, request_data)
 
     assert response["code"] == 200
-    assert [orjson.loads(message) for message in context.published_events] == [
+    assert [msgspec.json.decode(message) for message in context.published_events] == [
         {"type": "reload_subnets"}
     ]
     assert (
@@ -301,7 +301,7 @@ def test_banned_subnet_reload_waits_for_event_consumer(
     assert len(published) == 1
     channel, message = published[0]
     assert channel == handlers.LOGIN_GUARD_EVENT_CHANNEL
-    assert orjson.loads(message) == {"type": "reload_subnets"}
+    assert msgspec.json.decode(message) == {"type": "reload_subnets"}
 
     guard.handle_event(message)
 

@@ -3,7 +3,7 @@ import hashlib
 import uuid
 
 import jwt
-import orjson
+import msgspec
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -57,7 +57,7 @@ async def test_public_key_authentication_and_late_conclusion_keep_connection_usa
     async def respond(message):
         assert message["data"]["stage"] == purpose.value
         challenge = base64.b64decode(message["data"]["challenge"])
-        stream_ids.append(orjson.loads(challenge)["stream_id"])
+        stream_ids.append(msgspec.json.decode(challenge)["stream_id"])
         return {
             "method": "publickey",
             "data": {
@@ -258,7 +258,7 @@ async def test_multiple_public_keys_in_one_login_request_then_separate_mfa(
             assert message["data"]["stage"] == "login"
             return {"method": "publickey", "data": {"fingerprint": fingerprints[1]}}
         challenge = base64.b64decode(message["data"]["challenge"])
-        details = orjson.loads(challenge)
+        details = msgspec.json.decode(challenge)
         stream_ids.append(details["stream_id"])
         fingerprint = details["fingerprint"]
         return {

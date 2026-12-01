@@ -7,7 +7,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-import orjson
+import msgspec
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
@@ -158,7 +158,7 @@ class PublicKeyAuthProvider(BaseAuthMethodProvider):
                 )
             interaction_id = verification_context["interaction_id"]
             handler.stream.send(
-                orjson.dumps(
+                msgspec.json.encode(
                     {
                         "action": "auth_challenge",
                         "data": {
@@ -200,7 +200,7 @@ class PublicKeyAuthProvider(BaseAuthMethodProvider):
                     )
             interaction_id = secrets.token_hex(16)
             handler.stream.send(
-                orjson.dumps(
+                msgspec.json.encode(
                     {
                         "action": "auth_continue",
                         "data": {

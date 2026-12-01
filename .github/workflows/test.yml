@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.15"]
+        python-version: ["3.15", "3.15t"]
         layer: [unit, component, integration]
     
     steps:
@@ -48,21 +48,36 @@ jobs:
         submodules: recursive
     
     - name: Set up Python ${{ matrix.python-version }}
+      id: setup-python
       uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
+
+    - name: Bind uv to selected Python interpreter
+      shell: bash
+      env:
+        SELECTED_PYTHON: ${{ steps.setup-python.outputs.python-path }}
+      run: |
+        echo "UV_PYTHON=${SELECTED_PYTHON}" >> "${GITHUB_ENV}"
+        echo "UV_NO_MANAGED_PYTHON=1" >> "${GITHUB_ENV}"
+        echo "UV_PYTHON_DOWNLOADS=never" >> "${GITHUB_ENV}"
 
     - name: Set up uv
       uses: astral-sh/setup-uv@v10.2.0
       with:
         version: "latest"
+
+    - name: Install PostgreSQL build headers
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends libpq-dev
     
     - name: Install dependencies
       run: |
         uv sync --locked --dev --all-extras
 
     - name: Check changelog fragment
-      if: matrix.layer == 'unit' && github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'skip-changelog')
+      if: matrix.python-version == '3.15' && matrix.layer == 'unit' && github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'skip-changelog')
       env:
         BASE_REF: ${{ github.base_ref }}
       run: |
@@ -72,9 +87,10 @@ jobs:
       env:
         TEST_COMMIT: ${{ github.sha }}
         TEST_LAYER: ${{ matrix.layer }}
+        EXPECT_GIL: ${{ matrix.python-version == '3.15t' && 'disabled' || 'enabled' }}
       run: |
         seed=$(uv run --locked python -c "import os; print(int(os.environ['TEST_COMMIT'][:8], 16))")
-        uv run --locked python tools/check_test_health.py run --profile "$TEST_LAYER" --seed "$seed" --report "test-results/${TEST_LAYER}.xml"
+        uv run --locked python tools/check_test_health.py run --profile "$TEST_LAYER" --seed "$seed" --expect-gil "$EXPECT_GIL" --report "test-results/${TEST_LAYER}.xml"
       timeout-minutes: 10
 
     - name: Verify test configuration cleanup
@@ -243,12 +259,17 @@ jobs:
       with:
         version: "latest"
 
+    - name: Install PostgreSQL build headers
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends libpq-dev
+
     - name: Install test and PostgreSQL dependencies
       run: uv sync --locked --dev --extra postgresql
 
     - name: Run PostgreSQL scheduling concurrency tests
       env:
-        CFMS_TEST_POSTGRESQL_URL: "postgresql+psycopg2://cfms:cfms-test-password@127.0.0.1:5432/cfms_scheduling"
+        CFMS_TEST_POSTGRESQL_URL: "postgresql+psycopg://cfms:cfms-test-password@127.0.0.1:5432/cfms_scheduling"
       run: uv run --locked python tools/check_test_health.py run --profile "postgresql" --report test-results/postgresql.xml
       timeout-minutes: 10
 
@@ -346,7 +367,7 @@ jobs:
     env:
       CFMS_TEST_REDIS_URL: redis://127.0.0.1:6379/0
       CFMS_TEST_MYSQL_URL: mysql+mysqlconnector://cfms:cfms-test-password@127.0.0.1:3306/cfms_test?charset=utf8mb4
-      CFMS_TEST_POSTGRESQL_URL: postgresql+psycopg2://cfms:cfms-test-password@127.0.0.1:5432/cfms_test
+      CFMS_TEST_POSTGRESQL_URL: postgresql+psycopg://cfms:cfms-test-password@127.0.0.1:5432/cfms_test
       AWS_ACCESS_KEY_ID: cfms-test
       AWS_SECRET_ACCESS_KEY: cfms-test-secret
       AWS_DEFAULT_REGION: us-east-1
@@ -363,6 +384,10 @@ jobs:
         with:
           python-version: ${{ env.PRIMARY_PYTHON_VERSION }}
       - uses: astral-sh/setup-uv@v10.2.0
+      - name: Install PostgreSQL build headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpq-dev
       - run: uv sync --locked --dev --all-extras
       - run: uv run --locked python tools/check_test_health.py wait-s3
       - name: Verify shuffled suite with real backends
@@ -392,6 +417,10 @@ jobs:
         with:
           python-version: ${{ env.PRIMARY_PYTHON_VERSION }}
       - uses: astral-sh/setup-uv@v10.2.0
+      - name: Install PostgreSQL build headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpq-dev
       - run: uv sync --locked --dev --all-extras
       - name: Verify independent protocol cases
         run: uv run --locked python tools/check_test_health.py isolate --report test-results/isolated.xml
@@ -412,18 +441,30 @@ jobs:
   release-bundle-smoke:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-26.04, windows-latest]
+        python-version: ["3.15", "3.15t"]
 
     steps:
     - uses: actions/checkout@v7
       with:
         submodules: recursive
 
-    - name: Set up Python ${{ env.PRIMARY_PYTHON_VERSION }}
+    - name: Set up Python ${{ matrix.python-version }}
+      id: setup-python
       uses: actions/setup-python@v7
       with:
-        python-version: ${{ env.PRIMARY_PYTHON_VERSION }}
+        python-version: ${{ matrix.python-version }}
+
+    - name: Bind uv to selected Python interpreter
+      shell: pwsh
+      env:
+        SELECTED_PYTHON: ${{ steps.setup-python.outputs.python-path }}
+      run: |
+        Add-Content -Path $env:GITHUB_ENV -Value "UV_PYTHON=$env:SELECTED_PYTHON"
+        Add-Content -Path $env:GITHUB_ENV -Value "UV_NO_MANAGED_PYTHON=1"
+        Add-Content -Path $env:GITHUB_ENV -Value "UV_PYTHON_DOWNLOADS=never"
 
     - name: Set up uv
       uses: astral-sh/setup-uv@v10.2.0
@@ -442,6 +483,8 @@ jobs:
 
     - name: Build and inspect a flat release deployment
       shell: pwsh
+      env:
+        EXPECT_GIL: ${{ matrix.python-version == '3.15t' && 'disabled' || 'enabled' }}
       run: |
         $version = uv run --locked --no-sync python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
         uv run --locked --no-sync python tools/build_release.py --version $version --source-date-epoch 1788000000 --output-dir dist
@@ -451,10 +494,13 @@ jobs:
         uv sync --project $bundle --locked --no-dev
         Copy-Item -LiteralPath (Join-Path $bundle "src/config.toml.sample") -Destination (Join-Path $bundle "src/config.toml")
         uv run --project $bundle --no-dev python -m compileall -q (Join-Path $bundle "src")
+        if ($env:EXPECT_GIL -eq 'disabled') {
+          $env:PYTHONWARNINGS = "error:The global interpreter lock (GIL) has been enabled:RuntimeWarning"
+        }
         Push-Location (Join-Path $bundle "src")
         try {
           uv run --project $bundle --no-dev alembic --version
-          uv run --project $bundle --no-dev python -c "import main"
+          uv run --project $bundle --no-dev python -c "import os, sys, sysconfig, main; expected = os.environ['EXPECT_GIL'] == 'enabled'; assert sys._is_gil_enabled() is expected, f'Expected GIL enabled={expected}, got {sys._is_gil_enabled()}'; assert bool(sysconfig.get_config_var('Py_GIL_DISABLED')) is (not expected)"
         } finally {
           Pop-Location
         }

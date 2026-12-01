@@ -1,6 +1,6 @@
 from dataclasses import FrozenInstanceError
 
-import orjson
+import msgspec
 import pytest
 from argon2 import PasswordHasher
 from sqlalchemy.orm import sessionmaker
@@ -68,14 +68,14 @@ def test_prepared_credentials_keep_consumption_and_policy_changes_in_the_owning_
     for index, (sessions, user_id) in enumerate(databases):
         with sessions() as session:
             credential = session.get(UserTotpCredential, user_id)
-            assert len(orjson.loads(credential.backup_codes)) == (
+            assert len(msgspec.json.decode(credential.backup_codes)) == (
                 9 if index == 0 else 10
             )
             policy = session.get(UserAuthPolicy, (user_id, "mfa"))
             assert policy.revision == (2 if index == 0 else 1)
             assert bool(policy.chains) is (index == 1)
             assert credential.verify(material.backup_codes[0]) is (index == 1)
-    assert len(orjson.loads(material.backup_hashes)) == 10
+    assert len(msgspec.json.decode(material.backup_hashes)) == 10
 
 
 def test_prepared_material_retains_default_hash_parameters_and_separates_peppers(
@@ -86,7 +86,7 @@ def test_prepared_material_retains_default_hash_parameters_and_separates_peppers
         material = auth_material_factory("Password123!", pepper)
         assert hasher.verify(material.password_hash, "Password123!")
         assert not hasher.check_needs_rehash(material.password_hash)
-        hashes = orjson.loads(material.backup_hashes)
+        hashes = msgspec.json.decode(material.backup_hashes)
         assert len(hashes) == len(set(material.backup_codes)) == 10
         assert hasher.verify(hashes[0], material.backup_codes[0] + pepper)
         assert all(not hasher.check_needs_rehash(value) for value in hashes)

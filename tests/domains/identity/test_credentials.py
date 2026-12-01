@@ -2,7 +2,7 @@ import datetime as dt
 import uuid
 from unittest.mock import Mock
 
-import orjson
+import msgspec
 import pyotp
 import pytest
 from argon2 import PasswordHasher
@@ -239,12 +239,12 @@ def test_totp_setup_and_backup_code_consumption_follow_the_caller_transaction(
     with credential_sessions() as session:
         credential = session.get(UserTotpCredential, user_id)
         assert credential.verify(first_code)
-        assert len(orjson.loads(credential.backup_codes)) == 9
+        assert len(msgspec.json.decode(credential.backup_codes)) == 9
         session.rollback()
 
     with credential_sessions.begin() as session:
         credential = session.get(UserTotpCredential, user_id)
-        assert len(orjson.loads(credential.backup_codes)) == 10
+        assert len(msgspec.json.decode(credential.backup_codes)) == 10
         assert credential.verify(first_code)
 
     with credential_sessions.begin() as session:
@@ -263,7 +263,7 @@ def test_totp_setup_and_backup_code_consumption_follow_the_caller_transaction(
         credential = session.get(UserTotpCredential, user_id)
         assert credential.secret == original_secret
         assert credential.enabled
-        assert len(orjson.loads(credential.backup_codes)) == 8
+        assert len(msgspec.json.decode(credential.backup_codes)) == 8
 
 
 def test_creating_password_and_rotating_token_key_roll_back_together(

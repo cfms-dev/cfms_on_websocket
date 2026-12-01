@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import jwt
-import orjson
+import msgspec
 import requests
 from authlib.integrations.requests_client import OAuth2Session
 from loguru import logger as log
@@ -76,15 +76,9 @@ class OIDCAuthenticationError(ValueError):
     pass
 
 
-def _as_plain(value: Any) -> Any:
-    if hasattr(value, "unwrap"):
-        return value.unwrap()
-    return value
-
-
 def _get_oidc_deployment_config() -> dict[str, Any]:
-    extensions_cfg = _as_plain(global_config.get("extensions", {})) or {}
-    oidc_cfg = _as_plain(extensions_cfg.get("oidc_sso", {})) or {}
+    extensions_cfg = global_config.get("extensions", {}) or {}
+    oidc_cfg = extensions_cfg.get("oidc_sso", {}) or {}
 
     issuer = str(oidc_cfg.get("issuer", "")).rstrip("/")
     client_id = str(oidc_cfg.get("client_id", ""))
@@ -184,14 +178,14 @@ def _load_cached_json(key: str) -> dict[str, Any] | None:
     if isinstance(raw, (bytes, bytearray, memoryview)):
         raw = bytes(raw)
     try:
-        return orjson.loads(raw)
-    except orjson.JSONDecodeError:
+        return msgspec.json.decode(raw)
+    except msgspec.DecodeError:
         _cache_delete(key)
         return None
 
 
 def _store_json(key: str, value: dict[str, Any], ttl: float, nx: bool = False) -> bool:
-    return _cache_set(key, orjson.dumps(value).decode("utf-8"), ttl=ttl, nx=nx)
+    return _cache_set(key, msgspec.json.encode(value).decode("utf-8"), ttl=ttl, nx=nx)
 
 
 def _fetch_discovery_document(issuer: str) -> dict[str, Any]:

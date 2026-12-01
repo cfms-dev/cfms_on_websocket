@@ -6,7 +6,7 @@ from unittest.mock import create_autospec
 from urllib.parse import parse_qs, urlsplit
 
 import jwt
-import orjson
+import msgspec
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select
@@ -148,7 +148,7 @@ def test_oidc_start_uses_extension_namespace_and_persists_pkce_state(
     )
     stored = oidc_context.caching.get(extension.STATE_CACHE_PREFIX + data["state"])
     assert stored is not None
-    state = orjson.loads(stored)
+    state = msgspec.json.decode(stored)
     assert state["state"] == data["state"]
     assert state["redirect_uri"] == "https://client.example/callback"
     assert state["created_at"] == 1_700_000_000.0
@@ -310,7 +310,7 @@ def oidc_callback_context(
         == 200
     )
     state = start.response["data"]["state"]
-    cached_state = orjson.loads(
+    cached_state = msgspec.json.decode(
         oidc_context.caching.get(extension.STATE_CACHE_PREFIX + state)
     )
     signing_key, wrong_signing_key = oidc_signing_keys
@@ -362,7 +362,7 @@ def oidc_callback_context(
         response.status_code = 200
         response.url = request.url
         response.request = request
-        response._content = orjson.dumps(token)
+        response._content = msgspec.json.encode(token)
         return response
 
     monkeypatch.setattr(

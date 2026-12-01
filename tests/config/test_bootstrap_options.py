@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import msgspec
 import pytest
 import tomlkit
 from tomlkit import TOMLDocument
@@ -80,3 +81,17 @@ def test_missing_initialization_marker_does_not_rotate_existing_secrets(
     assert config_path.read_bytes() == original
     assert config["server"]["secret_key"] == "existing-server-secret"
     assert config["security"]["pepper"] == "existing-security-pepper"
+
+
+def test_global_config_unwraps_loaded_values_to_plain_python_types(bootstrap_config):
+    config, config_path, _document = bootstrap_config
+    config.__init__(str(config_path))
+
+    assert type(config["debug"]) is bool
+    assert type(config["server"]) is dict
+    assert type(config["server"]["host"]) is str
+    assert type(config["server"]["port"]) is int
+    assert type(config["server"]["ssl_reload_debounce_seconds"]) is float
+    assert type(config["server"]["trusted_proxy_networks"]) is list
+    assert all(type(item) is str for item in config["server"]["trusted_proxy_networks"])
+    assert msgspec.json.decode(msgspec.json.encode(dict(config))) == dict(config)

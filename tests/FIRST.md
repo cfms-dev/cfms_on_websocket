@@ -42,8 +42,13 @@ Each profile has an explicit whole-process feedback limit in
 
 A limit breach fails the command even if pytest passed. JSON reports preserve
 both the pytest exit status and the overall check status, elapsed time and limit,
-Python version and platform. Every run checks the current source once; the tool
-needs no Git history, calibration files, cached measurements or lockfile reader.
+Python version, platform, `gil_enabled`, and `free_threaded_build`. When
+`--expect-gil disabled` is passed, `check_test_health.py` fails immediately if
+the running interpreter is not a free-threaded build with the GIL disabled and
+promotes CPython's GIL re-enable `RuntimeWarning` to an error for the test
+process and its server subprocesses. Every run checks the current source once;
+the tool needs no Git history, calibration files, cached measurements or
+lockfile reader.
 
 The initial layer limits leave headroom above observed Windows runs (roughly
 10 seconds for unit and 250–270 seconds for each larger layer). Backend limits
@@ -103,10 +108,12 @@ assertions must not rely on their bytes. Independent-node checks start a fresh
 pytest/server session for each of eight access, search and TOTP scenarios.
 
 PR, push and release-call CI run unit, component and integration in independent
-jobs, each once in shuffled order seeded from the first eight hexadecimal digits
-of the tested commit. The unit job provides its own fast result; the existing
-`test (3.15)` check succeeds only when every layer succeeds. There is no additional
-whole-suite PR run. Each layer uploads separate timing, JUnit and log artifacts.
+jobs across both standard `3.15` and free-threaded `3.15t`, each once in shuffled
+order seeded from the first eight hexadecimal digits of the tested commit. The
+`3.15` unit job provides its own fast result and runs the Towncrier changelog
+check; the existing `test (3.15)` check succeeds only when every layer across both
+`3.15` and `3.15t` succeeds. There is no additional whole-suite PR run. Each
+layer and Python build uploads separate timing, JUnit and log artifacts.
 pytest-randomly shuffles modules, classes and functions within those groups; this
 is not an arbitrary permutation of all individual nodes.
 Daily at 19:00 UTC (03:00 Asia/Shanghai the following day), and on manual workflow

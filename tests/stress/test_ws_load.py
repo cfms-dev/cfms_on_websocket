@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-import orjson
+import msgspec
 import pytest
 
 from tests.stress.load_config import load_profiles, normalized_parameters
@@ -588,7 +588,7 @@ async def test_upload_client_returns_resume_offset_and_sends_complete_chunks(tmp
     stream = _Stream(
         [
             _Frame(
-                orjson.dumps(
+                msgspec.json.encode(
                     {
                         "action": "transfer_file",
                         "data": {
@@ -609,7 +609,7 @@ async def test_upload_client_returns_resume_offset_and_sends_complete_chunks(tmp
     )
 
     assert offset == 65_536
-    request = orjson.loads(stream.sent[0])
+    request = msgspec.json.decode(stream.sent[0])
     assert request["data"]["file_size"] == 100_000
     assert len(stream.sent[1]) == 65_536
 
@@ -621,7 +621,7 @@ async def test_download_client_returns_checkpoint_for_nonzero_resume():
     stream = _Stream(
         [
             _Frame(
-                orjson.dumps(
+                msgspec.json.encode(
                     {
                         "action": "transfer_file",
                         "data": {"file_size": 131_072, "chunk_size": 65_536},
@@ -629,7 +629,7 @@ async def test_download_client_returns_checkpoint_for_nonzero_resume():
                 )
             ),
             _Frame(
-                orjson.dumps(
+                msgspec.json.encode(
                     {
                         "action": "file_chunk",
                         "data": {
@@ -652,6 +652,6 @@ async def test_download_client_returns_checkpoint_for_nonzero_resume():
 
     assert checkpoint is not None
     assert checkpoint.offset == 65_536
-    request = orjson.loads(stream.sent[0])
+    request = msgspec.json.decode(stream.sent[0])
     assert request["data"]["offset"] == 0
     assert stream.sent[1] == b"ready"

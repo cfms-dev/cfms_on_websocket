@@ -1,6 +1,6 @@
 import hashlib
 
-import orjson
+import msgspec
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,7 +14,7 @@ def find_oidc_credential(
     issuer: str,
     subject: str,
 ) -> UserOidcCredential | None:
-    digest = hashlib.sha256(orjson.dumps([issuer, subject])).digest()
+    digest = hashlib.sha256(msgspec.json.encode([issuer, subject])).digest()
     credential = session.scalar(
         select(UserOidcCredential).where(UserOidcCredential.identity_digest == digest)
     )
@@ -40,7 +40,7 @@ def bind_oidc_identity(
         user_id=user.id,
         issuer=issuer,
         subject=subject,
-        identity_digest=hashlib.sha256(orjson.dumps([issuer, subject])).digest(),
+        identity_digest=hashlib.sha256(msgspec.json.encode([issuer, subject])).digest(),
     )
     session.add(credential)
     session.flush()

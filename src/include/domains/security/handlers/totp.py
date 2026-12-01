@@ -4,7 +4,7 @@ import uuid
 from operator import xor
 from typing import Literal, Self
 
-import orjson
+import msgspec
 from pydantic import model_validator
 
 from include.database.models.auth import UserPasswordCredential, UserTotpCredential
@@ -465,7 +465,7 @@ class RequestGetTotpStatusHandler(RequestHandler[_GetTotpStatusRequest]):
                     "configured": credential is not None,
                     "enabled": credential.enabled if credential is not None else False,
                     "backup_codes_count": (
-                        len(orjson.loads(credential.backup_codes))
+                        len(msgspec.json.decode(credential.backup_codes))
                         if credential is not None and credential.backup_codes
                         else 0
                     ),

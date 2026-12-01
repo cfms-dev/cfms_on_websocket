@@ -9,7 +9,7 @@ __all__ = [
 import time
 from typing import Any, cast
 
-import orjson
+import msgspec
 from loguru import logger as log
 from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult
@@ -55,7 +55,7 @@ _REASON_UNSET = sentinel("_REASON_UNSET")
 
 
 def _publish_lockdown_state(state: LockdownState) -> None:
-    message = orjson.dumps(
+    message = msgspec.json.encode(
         {
             "event": "lockdown",
             "data": state.as_response_data(),

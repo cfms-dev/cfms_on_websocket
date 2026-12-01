@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from itertools import batched
 lazy from collections.abc import Iterator, Sequence
 
-import orjson
+import msgspec
 from loguru import logger as log
 
 from include.config.constants import FILE_TASK_EVENT_CHANNEL
@@ -49,7 +49,7 @@ def publish_cancelled_file_tasks(task_ids: Sequence[str]) -> None:
         try:
             ProviderManager().event_bus.publish(
                 FILE_TASK_EVENT_CHANNEL,
-                orjson.dumps({"cancelled": chunk}).decode(),
+                msgspec.json.encode({"cancelled": chunk}).decode(),
             )
         except Exception:
             logger.exception("Failed to publish file-task cancellation")
@@ -57,13 +57,13 @@ def publish_cancelled_file_tasks(task_ids: Sequence[str]) -> None:
 
 def on_file_task_event(message: str) -> None:
     try:
-        payload = orjson.loads(message)
+        payload = msgspec.json.decode(message)
         task_ids = payload["cancelled"]
         if not isinstance(task_ids, list) or not all(
             isinstance(task_id, str) for task_id in task_ids
         ):
             raise ValueError("Invalid file-task event")
-    except orjson.JSONDecodeError, KeyError, TypeError, ValueError:
+    except msgspec.DecodeError, KeyError, TypeError, ValueError:
         logger.warning("Ignoring invalid file-task event")
         return
     cancel_local_file_tasks(task_ids)

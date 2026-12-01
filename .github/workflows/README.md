@@ -19,17 +19,25 @@ required test check is introduced, replace the event-level filter with a
 lightweight required job and conditionally skip only the expensive test jobs.
 
 ### What it does:
-1. Sets up the Python 3.15 environment selected by the workflow
-2. Installs project dependencies and test requirements
-3. Requires a Towncrier fragment on pull requests unless the pull request has
-   the `skip-changelog` label
+1. Sets up the Python environment selected by each job (`3.15` and free-threaded
+   `3.15t` for `test-layer` and `release-bundle-smoke`; `3.15` for external backend
+   and daily jobs) and binds `UV_PYTHON` (`UV_NO_MANAGED_PYTHON=1`,
+   `UV_PYTHON_DOWNLOADS=never`) so `uv` uses the exact selected interpreter
+2. Installs `libpq-dev` on Ubuntu jobs that sync `postgresql` (`psycopg[c]`) and
+   installs locked project dependencies and test requirements
+3. Requires a Towncrier fragment on pull requests once (on the `3.15` `unit` job)
+   unless the pull request has the `skip-changelog` label
 4. Collects tests against an isolated temporary server tree
-5. Runs unit, component, and integration in parallel jobs, once each in shuffled
-   order, with strict markers and an aggregate `test (3.15)` success gate
+5. Runs unit, component, and integration in parallel jobs across `3.15` and `3.15t`
+   in shuffled order, with strict markers, explicit GIL-mode verification
+   (`--expect-gil`), GIL-reenable `RuntimeWarning` errors, and an aggregate
+   `test (3.15)` success gate
 6. Runs focused MySQL database and domain integration tests against
    MySQL 8.4 and 9.7 LTS services
 7. Verifies rate-limit Lua and scheduler lease behavior against Redis 8.2.10
-8. Runs PostgreSQL scheduler concurrency/atomic initialization and platform smoke checks
+8. Runs PostgreSQL scheduler concurrency/atomic initialization (using
+   `postgresql+psycopg` with `psycopg[c]`) and platform smoke checks across
+   `ubuntu-26.04` / `windows-latest` and `3.15` / `3.15t`
 9. Uploads JUnit results and logs as artifacts (retained for 7 days)
 10. Enforces explicit whole-process feedback limits
     and runs daily multi-seed/independent-node checks
@@ -40,7 +48,9 @@ lightweight required job and conditionally skip only the expensive test jobs.
   30-second unit limit and 420-second component/integration limits, including
   process startup and collection. Pytest's 120-second watchdog includes
   individual-case setup and teardown
-- **Python version**: Tests run on Python 3.15
+- **Python version**: Core layers and release bundle smoke run on both Python
+  `3.15` (GIL enabled) and `3.15t` (free-threaded, GIL disabled); external
+  backend and daily checks run on Python `3.15`
 - **Database integration**: MySQL integration tests run on MySQL 8.4 and
   9.7 LTS
 - **Artifacts**: JUnit XML, test cache and server logs are uploaded for debugging;

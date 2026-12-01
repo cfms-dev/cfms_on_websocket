@@ -98,7 +98,8 @@ def test_main_enforces_the_profile_time_limit(
     for name in health.BACKEND_ENVIRONMENT.get(profile, ()):
         monkeypatch.setenv(name, "1" if name == "CFMS_TEST_S3_WRITE" else "configured")
 
-    def run(_root, _arguments, path, _seed):
+    def run(_root, _arguments, path, _seed, *, expect_gil=None):
+        assert expect_gil is None
         path.write_text(
             "<testsuites><testsuite><testcase/></testsuite></testsuites>",
             encoding="utf-8",
@@ -113,6 +114,8 @@ def test_main_enforces_the_profile_time_limit(
     assert summary["elapsed_seconds"] == elapsed
     assert summary["returncode"] == exit_code
     assert summary["pytest_returncode"] == 0
+    assert isinstance(summary["gil_enabled"], bool)
+    assert isinstance(summary["free_threaded_build"], bool)
 
 
 def test_configured_backend_requires_environment_before_running(tmp_path, monkeypatch):
@@ -155,13 +158,107 @@ def test_s3_readiness_checks_the_bucket_and_closes_the_client(monkeypatch, ready
 def test_main_does_not_retry_or_hide_pytest_failures(tmp_path, monkeypatch, exit_code):
     calls = []
 
-    def run(*_args):
+    def run(*_args, **_kwargs):
         calls.append(True)
         return exit_code, 1.0
 
     monkeypatch.setattr(health, "run_pytest", run)
     assert health.main(["run", "--report", str(tmp_path / "result.xml")]) == exit_code
     assert calls == [True]
+
+
+@pytest.mark.parametrize(
+    ("expect_gil", "gil_enabled", "free_threaded_build", "should_succeed"),
+    [
+        ("disabled", False, 1, True),
+        ("disabled", True, 1, False),
+        ("disabled", False, 0, False),
+        ("enabled", True, 0, True),
+        ("enabled", True, 1, True),
+        ("enabled", False, 1, False),
+    ],
+)
+def test_main_validates_expected_gil_mode(
+    tmp_path,
+    monkeypatch,
+    expect_gil,
+    gil_enabled,
+    free_threaded_build,
+    should_succeed,
+):
+    report = tmp_path / "result.xml"
+    calls = []
+
+    def run(_root, _arguments, path, _seed, *, expect_gil=None):
+        calls.append(expect_gil)
+        path.write_text(
+            "<testsuites><testsuite><testcase/></testsuite></testsuites>",
+            encoding="utf-8",
+        )
+        return 0, 1.0
+
+    monkeypatch.setattr(health.sys, "_is_gil_enabled", lambda: gil_enabled)
+    monkeypatch.setattr(
+        health.sysconfig,
+        "get_config_var",
+        lambda name: free_threaded_build if name == "Py_GIL_DISABLED" else None,
+    )
+    monkeypatch.setattr(health, "run_pytest", run)
+
+    code = health.main(
+        [
+            "run",
+            "--profile",
+            "unit",
+            "--expect-gil",
+            expect_gil,
+            "--report",
+            str(report),
+        ]
+    )
+    assert code == (0 if should_succeed else 1)
+    if should_succeed:
+        assert calls == [expect_gil]
+        summary = json.loads(report.with_suffix(".json").read_text(encoding="utf-8"))
+        assert summary["gil_enabled"] is gil_enabled
+        assert summary["free_threaded_build"] is bool(free_threaded_build)
+    else:
+        assert calls == []
+        assert not report.exists()
+
+
+@pytest.mark.parametrize(
+    ("initial_warnings", "expected_warnings"),
+    [
+        (None, health.GIL_REENABLE_WARNING),
+        ("default", f"default,{health.GIL_REENABLE_WARNING}"),
+        (
+            f"default,{health.GIL_REENABLE_WARNING}",
+            f"default,{health.GIL_REENABLE_WARNING}",
+        ),
+    ],
+)
+def test_run_pytest_propagates_gil_warning_error_when_expecting_disabled(
+    tmp_path, monkeypatch, initial_warnings, expected_warnings
+):
+    report = tmp_path / "result.xml"
+    if initial_warnings is None:
+        monkeypatch.delenv("PYTHONWARNINGS", raising=False)
+    else:
+        monkeypatch.setenv("PYTHONWARNINGS", initial_warnings)
+
+    captured_env = {}
+
+    def run(command, *, cwd, env, check):
+        captured_env.update(env)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(health.subprocess, "run", run)
+    assert (
+        health.run_pytest(tmp_path, ["tests/"], report, None, expect_gil="disabled")[0]
+        == 0
+    )
+    assert captured_env["PYTHONWARNINGS"] == expected_warnings
 
 
 def _node_exists(node_id: str) -> bool:

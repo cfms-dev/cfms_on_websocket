@@ -2,7 +2,7 @@ import secrets
 import time
 from typing import cast
 
-import orjson
+import msgspec
 import pyotp
 from argon2 import PasswordHasher
 from sqlalchemy import CursorResult, update
@@ -68,7 +68,7 @@ def setup_totp(session: Session, user: User) -> tuple[UserTotpCredential, list[s
         session.add(credential)
     credential.secret = secret
     credential.enabled = False
-    credential.backup_codes = orjson.dumps(hashed_codes).decode("utf-8")
+    credential.backup_codes = msgspec.json.encode(hashed_codes).decode("utf-8")
     credential.created_time = time.time()
     return credential, backup_codes
 

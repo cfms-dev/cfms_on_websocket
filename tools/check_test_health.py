@@ -6,6 +6,7 @@ import os
 import platform
 import subprocess
 import sys
+import sysconfig
 import time
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -15,6 +16,9 @@ lazy from botocore.config import Config
 lazy from botocore.exceptions import BotoCoreError, ClientError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+GIL_REENABLE_WARNING = (
+    "error:The global interpreter lock (GIL) has been enabled:RuntimeWarning"
+)
 MYSQL_PATHS = (
     "tests/scheduling/test_engine_shared_database.py",
     "tests/scheduling/test_engine.py::test_runtime_state_initialization_is_atomic_on_shared_database",
@@ -97,13 +101,41 @@ def validate_junit(path: Path, *, require_no_skips: bool) -> dict[str, int]:
     return {"executed": executed, **counts}
 
 
+def _validate_expected_gil(expect_gil: str | None) -> tuple[bool, bool]:
+    gil_enabled = sys._is_gil_enabled()
+    free_threaded_build = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
+    if expect_gil == "disabled" and (not free_threaded_build or gil_enabled):
+        raise ValueError(
+            "Expected free-threaded Python with GIL disabled, "
+            f"got free_threaded_build={free_threaded_build}, gil_enabled={gil_enabled}"
+        )
+    if expect_gil == "enabled" and not gil_enabled:
+        raise ValueError(
+            "Expected GIL-enabled Python, "
+            f"got free_threaded_build={free_threaded_build}, gil_enabled={gil_enabled}"
+        )
+    return gil_enabled, free_threaded_build
+
+
 def run_pytest(
-    root: Path, arguments: list[str], report: Path, seed: int | None
+    root: Path,
+    arguments: list[str],
+    report: Path,
+    seed: int | None,
+    *,
+    expect_gil: str | None = None,
 ) -> tuple[int, float]:
     report.parent.mkdir(parents=True, exist_ok=True)
     report.unlink(missing_ok=True)
     environment = os.environ.copy()
     environment["PYTHONPATH"] = os.pathsep.join((str(root / "src"), str(root)))
+    if expect_gil == "disabled":
+        warning_entries = [
+            entry for entry in environment.get("PYTHONWARNINGS", "").split(",") if entry
+        ]
+        if GIL_REENABLE_WARNING not in warning_entries:
+            warning_entries.append(GIL_REENABLE_WARNING)
+        environment["PYTHONWARNINGS"] = ",".join(warning_entries)
     command = [
         sys.executable,
         "-m",
@@ -158,6 +190,7 @@ def main(argv: list[str] | None = None) -> int:
         "--report", type=Path, default=PROJECT_ROOT / "test-results" / "health.xml"
     )
     parser.add_argument("--seed", type=int)
+    parser.add_argument("--expect-gil", choices=("enabled", "disabled"))
     options = parser.parse_args(argv)
     if options.seed is not None and not 0 <= options.seed <= 0xFFFFFFFF:
         parser.error("seed must be a 32-bit unsigned integer")
@@ -166,6 +199,7 @@ def main(argv: list[str] | None = None) -> int:
         if options.mode == "wait-s3":
             wait_for_s3()
             return 0
+        gil_enabled, free_threaded_build = _validate_expected_gil(options.expect_gil)
         for name in BACKEND_ENVIRONMENT.get(options.profile, ()):
             if not os.environ.get(name):
                 raise ValueError(f"{name} is required for {options.profile}")
@@ -183,7 +217,11 @@ def main(argv: list[str] | None = None) -> int:
                 else report.with_stem(f"{report.stem}-{index + 1}")
             )
             code, elapsed = run_pytest(
-                PROJECT_ROOT, selection, case_report, options.seed
+                PROJECT_ROOT,
+                selection,
+                case_report,
+                options.seed,
+                expect_gil=options.expect_gil,
             )
             summary = {
                 "profile": options.profile,
@@ -194,6 +232,8 @@ def main(argv: list[str] | None = None) -> int:
                 "returncode": code or int(elapsed > limit),
                 "python": platform.python_version(),
                 "platform": sys.platform,
+                "gil_enabled": gil_enabled,
+                "free_threaded_build": free_threaded_build,
             }
             if code == 0:
                 summary.update(

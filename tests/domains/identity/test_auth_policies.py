@@ -7,7 +7,7 @@ from dataclasses import FrozenInstanceError
 from types import SimpleNamespace
 
 import jwt
-import orjson
+import msgspec
 import pyotp
 import pytest
 from argon2 import PasswordHasher
@@ -913,7 +913,7 @@ def test_password_change_is_offered_only_after_mfa(
     assert not (
         {"required_actions", "rules_satisfied", "policy_digest"} & payload.keys()
     )
-    assert "rules_satisfied" not in orjson.dumps(payload).decode()
+    assert "rules_satisfied" not in msgspec.json.encode(payload).decode()
     failed = complete_with_backup(handler, signing_key, "incorrect")
     assert failed.response["code"] == 401
     assert failed.response["data"] == {}
@@ -1098,7 +1098,7 @@ class DialogStream:
 
     def send(self, data, frame_type):
         assert frame_type == FrameType.PROCESS
-        self.messages.append(orjson.loads(data))
+        self.messages.append(msgspec.json.decode(data))
 
     def recv(self, timeout=None):
         self.timeouts.append(timeout)
@@ -1107,7 +1107,7 @@ class DialogStream:
         return Frame(
             self.frame_id,
             self.response_frame_type,
-            orjson.dumps(
+            msgspec.json.encode(
                 {
                     "action": "auth_response",
                     "interaction_id": message["data"]["interaction_id"],
@@ -1267,7 +1267,7 @@ def test_public_key_challenge_payload_serialization_and_defaults(stage):
     challenge = publickey.PublicKeyChallenge(**fields)
     serialized = publickey.public_key_challenge_adapter.dump_json(challenge)
     assert isinstance(serialized, bytes)
-    contents = orjson.loads(serialized)
+    contents = msgspec.json.decode(serialized)
     nonce = contents.pop("nonce")
     assert isinstance(nonce, str)
     assert nonce
@@ -1308,7 +1308,7 @@ def test_public_key_challenge_expiry_and_single_use(
         provider = publickey.PublicKeyAuthProvider()
         response = provider.create_challenge(session, user, context=context)
         challenge_bytes = base64.b64decode(response["challenge"])
-        contents = orjson.loads(challenge_bytes)
+        contents = msgspec.json.decode(challenge_bytes)
         nonce = contents.pop("nonce")
         assert nonce
         assert contents == {
@@ -1358,7 +1358,7 @@ def test_public_key_login_and_mfa_use_separate_streams(login_context, auth_sessi
 
     def sign(message):
         challenge = base64.b64decode(message["data"]["challenge"])
-        contents = orjson.loads(challenge)
+        contents = msgspec.json.decode(challenge)
         assert contents["scope"] == "cfms.auth.publickey"
         assert "protocol" not in contents
         assert contents["user_id"] == str(user_id)
@@ -1723,7 +1723,7 @@ def test_public_key_dialog_has_no_fixed_round_limit_and_waits_outside_transactio
         if message["action"] == "auth_continue":
             return {"method": "publickey", "data": {"fingerprint": next(pending)[1]}}
         challenge = base64.b64decode(message["data"]["challenge"])
-        fingerprint = orjson.loads(challenge)["fingerprint"]
+        fingerprint = msgspec.json.decode(challenge)["fingerprint"]
         return {
             "method": "publickey",
             "data": {
@@ -1780,7 +1780,7 @@ def test_dialog_can_advance_interleaved_policy_alternatives(
             _, fingerprint, _ = next(following_keys)
             return {"method": "publickey", "data": {"fingerprint": fingerprint}}
         challenge = base64.b64decode(message["data"]["challenge"])
-        fingerprint = orjson.loads(challenge)["fingerprint"]
+        fingerprint = msgspec.json.decode(challenge)["fingerprint"]
         return {
             "method": "publickey",
             "data": {
@@ -1935,7 +1935,7 @@ def test_post_auth_router_rejects_every_other_action(
         login, auth.RequestLoginHandler.request_model.model_validate(login.data)
     )
     complete = complete_with_backup(login, signing_key, codes[0])
-    request = orjson.dumps(
+    request = msgspec.json.encode(
         {"action": action, "data": {}, "token": complete.response["data"]["token"]}
     )
     responses = []
@@ -1946,7 +1946,7 @@ def test_post_auth_router_rejects_every_other_action(
             )
         ),
         recv=lambda: SimpleNamespace(data=request),
-        send=lambda data, **kw: responses.append(orjson.loads(data)),
+        send=lambda data, **kw: responses.append(msgspec.json.decode(data)),
     )
     router.handle_request(stream)
     assert responses[0]["code"] == 403
@@ -2473,7 +2473,7 @@ def test_escalation_uses_its_own_policy_and_new_expiry(
 
         def reply(message):
             challenge = base64.b64decode(message["data"]["challenge"])
-            assert orjson.loads(challenge)["stage"] == "escalation"
+            assert msgspec.json.decode(challenge)["stage"] == "escalation"
             return {
                 "method": method,
                 "data": {

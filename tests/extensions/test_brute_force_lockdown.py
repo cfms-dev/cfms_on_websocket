@@ -4,7 +4,7 @@ from functools import partial
 from threading import Barrier
 from types import SimpleNamespace
 
-import orjson
+import msgspec
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -130,7 +130,7 @@ def detector_context(monkeypatch, tmp_path, sqlite_engine_factory):
         event_bus.subscribe(
             channel,
             lambda message, channel=channel: events.append(
-                (channel, orjson.loads(message))
+                (channel, msgspec.json.decode(message))
             ),
         )
 

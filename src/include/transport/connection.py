@@ -8,7 +8,7 @@ from typing import Any
 lazy import threading
 
 import jsonschema
-import orjson
+import msgspec
 from Crypto.Cipher import AES
 from Crypto.Random import get_random_bytes
 from loguru import logger as log
@@ -78,7 +78,7 @@ class FileTaskConclusionCode(IntEnum):
 def send_conclusion(
     stream: Stream, code: int, data: dict | None = None, message: str = ""
 ) -> None:
-    response_json = orjson.dumps(
+    response_json = msgspec.json.encode(
         {
             "code": code,
             "data": data if data is not None else {},
@@ -134,7 +134,7 @@ class ConnectionHandler:
         # Since a thread is created only after a new request has been
         # received, the necessary initial data should be available
         # immediately here.
-        self.request = orjson.loads(stream.recv().data)
+        self.request = msgspec.json.decode(stream.recv().data)
         self.logger = logger
 
         # Validate the request envelope structure and field types
@@ -401,7 +401,7 @@ class ConnectionHandler:
                 return
 
         self.stream.send(
-            orjson.dumps({"action": "transfer_complete", "data": {}}),
+            msgspec.json.encode({"action": "transfer_complete", "data": {}}),
             FrameType.CONCLUSION,
         )
         self.logger.info(f"File {claimed.file_path} sent successfully.")
@@ -492,7 +492,7 @@ class ConnectionHandler:
         total_chunks = (file_size + chunk_size - 1) // chunk_size
 
         self.stream.send(
-            orjson.dumps(
+            msgspec.json.encode(
                 {
                     "action": "transfer_file",
                     "data": {
@@ -534,7 +534,7 @@ class ConnectionHandler:
         if file_size == 0:
             self.logger.info("Empty file, no need to send")
             self.stream.send(
-                orjson.dumps(
+                msgspec.json.encode(
                     {
                         "action": "transfer_file",
                         "data": {
@@ -617,14 +617,14 @@ class ConnectionHandler:
                         },
                     }
                     self.stream.send(
-                        orjson.dumps(
+                        msgspec.json.encode(
                             payload,
                         )
                     )
                     chunk_index += 1
 
             self.stream.send(
-                orjson.dumps(
+                msgspec.json.encode(
                     {
                         "action": "aes_key",
                         "data": {
@@ -937,7 +937,7 @@ class ConnectionHandler:
         hasher = hashlib.sha256()
         received_size = initial_offset
         self.stream.send(
-            orjson.dumps(
+            msgspec.json.encode(
                 {
                     "action": "transfer_file",
                     "data": {
