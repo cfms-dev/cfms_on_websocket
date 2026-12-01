@@ -50,7 +50,7 @@ def run_cacl_migration_round_trip(
     after_transition: Callable[[Connection], None] | None = None,
 ) -> None:
     """Exercise downgrade -> seed -> upgrade -> downgrade -> re-upgrade on any dialect."""
-    command.downgrade(config, "e952c02c1454")
+    command.downgrade(config, "base")
     tables_before = set(inspect(connection).get_table_names())
     assert {
         "compiled_access_rule_sets",
@@ -622,8 +622,8 @@ def run_cacl_migration_round_trip(
     )
     connection.commit()
 
-    # Downgrade back to e952c02c1454 and verify schema restoration & cleanup.
-    command.downgrade(config, "e952c02c1454")
+    # Downgrade back to base and verify schema restoration & cleanup.
+    command.downgrade(config, "base")
     tables_downgraded = set(inspect(connection).get_table_names())
     assert {
         "compiled_access_rule_sets",
@@ -712,7 +712,7 @@ def test_cacl_migration_preserves_extension_tables_referencing_nodes(
         config = Config(_ROOT / "src/alembic.ini")
         config.attributes["connection"] = connection
         command.stamp(config, "head")
-        command.downgrade(config, "e952c02c1454")
+        command.downgrade(config, "base")
 
         connection.execute(
             sa.text(
@@ -776,7 +776,7 @@ def test_cacl_migration_preserves_extension_tables_referencing_nodes(
         assert raw is not None
         assert raw.execute("PRAGMA foreign_key_check").fetchall() == []
 
-        command.downgrade(config, "e952c02c1454")
+        command.downgrade(config, "base")
         assert connection.execute(
             sa.text("SELECT id, node_id, note FROM ext_node_notes")
         ).fetchall() == [(1, "ext-doc", "keep-node-note")]

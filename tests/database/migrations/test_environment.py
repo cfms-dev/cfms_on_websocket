@@ -177,12 +177,12 @@ def test_online_migrations_round_trip_the_configured_database(
     engine = sqlite_engine_factory(database_path)
     Base.metadata.create_all(engine)
     command.stamp(config, "head")
-    command.downgrade(config, "03197fed3401")
-    assert "options" not in inspect(engine).get_table_names()
+    command.downgrade(config, "base")
+    assert "dacl_rules" not in inspect(engine).get_table_names()
 
     command.upgrade(config, "head")
 
-    assert "options" in inspect(engine).get_table_names()
+    assert "dacl_rules" in inspect(engine).get_table_names()
     with engine.connect() as connection:
         assert MigrationContext.configure(connection).get_current_revision() == (
             ScriptDirectory.from_config(config).get_current_head()

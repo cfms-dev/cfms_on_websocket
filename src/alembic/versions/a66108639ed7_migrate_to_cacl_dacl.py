@@ -1,7 +1,7 @@
 """migrate to cacl dacl
 
 Revision ID: a66108639ed7
-Revises: e952c02c1454
+Revises:
 Create Date: 2026-11-24 16:20:40.698440
 
 """
@@ -16,7 +16,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "a66108639ed7"
-down_revision: str | Sequence[str] | None = "e952c02c1454"
+down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

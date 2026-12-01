@@ -38,10 +38,19 @@ def test_existing_old_database_is_not_modified_before_upgrade(
     assert head is not None
     revision = scripts.get_revision(head)
     assert revision is not None
-    assert isinstance(revision.down_revision, str)
     with engine.begin() as connection:
         connection.exec_driver_sql("CREATE TABLE legacy_data (id INTEGER PRIMARY KEY)")
-        MigrationContext.configure(connection).stamp(scripts, revision.down_revision)
+        if isinstance(revision.down_revision, str):
+            MigrationContext.configure(connection).stamp(
+                scripts, revision.down_revision
+            )
+        else:
+            connection.exec_driver_sql(
+                "CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)"
+            )
+            connection.exec_driver_sql(
+                "INSERT INTO alembic_version (version_num) VALUES ('legacy_revision')"
+            )
     with pytest.raises(RuntimeError):
         initialize_database_schema(engine, Base.metadata)
     with engine.connect() as connection:
