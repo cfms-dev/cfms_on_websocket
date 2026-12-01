@@ -25,8 +25,30 @@ def test_main_ci_runs_every_test_layer_and_retains_junit_reports():
     assert "needs" not in job
     assert job["strategy"]["fail-fast"] is False
     layers = job["strategy"]["matrix"]["layer"]
+    assert job["strategy"]["matrix"]["python-version"] == ["3.15", "3.15t"]
     assert layers == ["unit", "component", "integration"]
     steps = job["steps"]
+    setup_python = next(
+        step for step in steps if "setup-python@" in step.get("uses", "")
+    )
+    assert setup_python["id"] == "setup-python"
+    assert setup_python["with"]["python-version"] == "${{ matrix.python-version }}"
+    bind_step = next(
+        step
+        for step in steps
+        if step.get("name") == "Bind uv to selected Python interpreter"
+    )
+    assert (
+        bind_step["env"]["SELECTED_PYTHON"]
+        == "${{ steps.setup-python.outputs.python-path }}"
+    )
+    assert "UV_PYTHON=${SELECTED_PYTHON}" in bind_step["run"]
+    assert "UV_NO_MANAGED_PYTHON=1" in bind_step["run"]
+    assert "UV_PYTHON_DOWNLOADS=never" in bind_step["run"]
+    assert any("libpq-dev" in step.get("run", "") for step in steps)
+    assert any(
+        "uv sync --locked --dev --all-extras" in step.get("run", "") for step in steps
+    )
     channels = [
         step for step in steps if "check_test_health.py run " in step.get("run", "")
     ]
@@ -34,6 +56,10 @@ def test_main_ci_runs_every_test_layer_and_retains_junit_reports():
     step = channels[0]
     assert step["env"]["TEST_COMMIT"] == "${{ github.sha }}"
     assert step["env"]["TEST_LAYER"] == "${{ matrix.layer }}"
+    assert (
+        step["env"]["EXPECT_GIL"]
+        == "${{ matrix.python-version == '3.15t' && 'disabled' || 'enabled' }}"
+    )
     assert "int(os.environ['TEST_COMMIT'][:8], 16)" in step["run"]
     command = next(
         line for line in step["run"].splitlines() if "check_test_health.py run " in line
@@ -51,6 +77,7 @@ def test_main_ci_runs_every_test_layer_and_retains_junit_reports():
         ]
         assert arguments[arguments.index("--profile") + 1] == layer
         assert PROFILES[layer] == ["tests/", "-m", f"{layer} and not stress"]
+        assert arguments[arguments.index("--expect-gil") + 1] == "$EXPECT_GIL"
         assert arguments[arguments.index("--report") + 1] == f"test-results/{layer}.xml"
         assert arguments[arguments.index("--seed") + 1] == "$seed"
         assert step["timeout-minutes"] == 10
@@ -58,10 +85,12 @@ def test_main_ci_runs_every_test_layer_and_retains_junit_reports():
         step for step in steps if step.get("name") == "Check changelog fragment"
     ]
     assert len(changelog) == 1
+    assert "matrix.python-version == '3.15'" in changelog[0]["if"]
     assert "matrix.layer == 'unit'" in changelog[0]["if"]
     artifact = next(step for step in steps if step.get("name") == "Upload test results")
     assert artifact["if"] == "always()"
     assert "test-results/" in artifact["with"]["path"].splitlines()
+    assert "${{ matrix.python-version }}" in artifact["with"]["name"]
     assert "${{ matrix.layer }}" in artifact["with"]["name"]
 
 
@@ -147,6 +176,9 @@ def test_backend_ci_requires_real_execution_without_skips(
         if "check_test_health.py run " in step.get("run", "")
     )
     assert test_step["env"][environment]
+    if job_name == "postgresql-scheduling-concurrency":
+        assert test_step["env"][environment].startswith("postgresql+psycopg://")
+        assert any("libpq-dev" in step.get("run", "") for step in job["steps"])
     command = shlex.split(test_step["run"])
     profile = command[command.index("--profile") + 1]
     if report == "mysql":
@@ -178,6 +210,7 @@ def test_first_ci_keeps_daily_order_checks_and_runs_independent_nodes_once():
     assert daily["strategy"]["matrix"]["seed"] == [1, 17, 101]
     assert daily["strategy"]["fail-fast"] is False
     assert set(daily["services"]) == {"mysql", "postgresql", "redis", "s3"}
+    assert daily["env"]["CFMS_TEST_POSTGRESQL_URL"].startswith("postgresql+psycopg://")
     shuffled = [
         step for step in daily["steps"] if "--profile all" in step.get("run", "")
     ]
@@ -193,6 +226,7 @@ def test_first_ci_keeps_daily_order_checks_and_runs_independent_nodes_once():
     assert isolation[0][0] == "first-independent"
     assert "strategy" not in independent
     for job in (daily, independent):
+        assert any("libpq-dev" in step.get("run", "") for step in job["steps"])
         artifact = next(
             step for step in job["steps"] if "upload-artifact@" in step.get("uses", "")
         )
@@ -215,3 +249,51 @@ def test_s3_ci_uses_a_disposable_service_and_explicit_configuration():
     )
     assert job["env"]["CFMS_TEST_S3_ENDPOINT_URL"] == "http://127.0.0.1:8333"
     assert any('--profile "s3"' in step.get("run", "") for step in job["steps"])
+
+
+@pytest.mark.component
+def test_release_bundle_smoke_covers_both_os_and_free_threaded_python():
+    workflow = yaml.safe_load(
+        (PROJECT_ROOT / ".github" / "workflows" / "test.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    job = workflow["jobs"]["release-bundle-smoke"]
+    assert job["strategy"]["fail-fast"] is False
+    assert job["strategy"]["matrix"] == {
+        "os": ["ubuntu-26.04", "windows-latest"],
+        "python-version": ["3.15", "3.15t"],
+    }
+    steps = job["steps"]
+    setup_python = next(
+        step for step in steps if "setup-python@" in step.get("uses", "")
+    )
+    assert setup_python["id"] == "setup-python"
+    assert setup_python["with"]["python-version"] == "${{ matrix.python-version }}"
+    bind_step = next(
+        step
+        for step in steps
+        if step.get("name") == "Bind uv to selected Python interpreter"
+    )
+    assert (
+        bind_step["env"]["SELECTED_PYTHON"]
+        == "${{ steps.setup-python.outputs.python-path }}"
+    )
+    assert "UV_PYTHON=$env:SELECTED_PYTHON" in bind_step["run"]
+    assert "UV_NO_MANAGED_PYTHON=1" in bind_step["run"]
+    assert "UV_PYTHON_DOWNLOADS=never" in bind_step["run"]
+    smoke_step = next(
+        step
+        for step in steps
+        if step.get("name") == "Build and inspect a flat release deployment"
+    )
+    assert (
+        smoke_step["env"]["EXPECT_GIL"]
+        == "${{ matrix.python-version == '3.15t' && 'disabled' || 'enabled' }}"
+    )
+    assert "sys._is_gil_enabled()" in smoke_step["run"]
+    assert "Py_GIL_DISABLED" in smoke_step["run"]
+    assert (
+        "The global interpreter lock (GIL) has been enabled:RuntimeWarning"
+        in smoke_step["run"]
+    )

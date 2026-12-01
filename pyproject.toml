@@ -35,7 +35,7 @@ mysql = [
     "mysql-connector-python>=9.6.0",
 ]
 postgresql = [
-    "psycopg2-binary>=2.9.12",
+    "psycopg[c]>=3.3.9",
 ]
 ext-oidc-sso = [
     "authlib>=1.7.2",

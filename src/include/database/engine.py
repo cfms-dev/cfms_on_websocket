@@ -11,7 +11,7 @@ from include.config.validation import DatabasePoolPolicy
 
 SUPPORTED_DB_TYPES = {
     "mysql": "mysql+mysqlconnector",
-    "postgresql": "postgresql+psycopg2",
+    "postgresql": "postgresql+psycopg",
     "sqlite": "sqlite",
 }
 

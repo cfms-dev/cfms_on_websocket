@@ -45,6 +45,10 @@ uv sync --extra ext-scheduling-cluster --extra mysql
 uv sync --extra ext-scheduling-cluster --extra postgresql
 ```
 
+Installing `--extra postgresql` builds `psycopg[c]` from source and requires a
+C compiler plus PostgreSQL client development headers (`libpq` / `pg_config`,
+such as `libpq-dev` on Debian/Ubuntu).
+
 Set `provider.scheduling = "redis"`, configure `[redis]`, and use a shared MySQL
 or PostgreSQL application database. SQLite is intentionally rejected for this
 mode. Redis scheduling also requires an explicit deployment namespace:

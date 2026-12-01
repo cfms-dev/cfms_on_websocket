@@ -2,7 +2,11 @@
 
 The suite checks the public WebSocket protocol, domain behavior, persistence,
 providers, deployment artifacts, and the test tools.
-Python 3.15 and the locked development dependencies are required:
+Python 3.15 (standard or free-threaded `3.15t`) and the locked development
+dependencies are required. Installing `--all-extras` or `--extra postgresql`
+builds `psycopg[c]` from source and requires a C compiler plus PostgreSQL
+client development headers (`libpq` / `pg_config`, such as `libpq-dev` on
+Debian/Ubuntu):
 
 ```powershell
 uv sync --locked --dev --all-extras
@@ -188,7 +192,7 @@ Redis fixtures remove only their unique test namespace.
 - `CFMS_TEST_REDIS_URL`: `providers/test_redis_lua_integration.py`.
 - `CFMS_TEST_MYSQL_URL`: MySQL migration, upload cleanup, rate limits, and shared
   scheduler cases; select the MySQL parameters with `-k mysql`.
-- `CFMS_TEST_POSTGRESQL_URL`: shared scheduler cases; use `-k postgresql`.
+- `CFMS_TEST_POSTGRESQL_URL`: shared scheduler cases (`postgresql+psycopg://...`); use `-k postgresql`.
 - S3 compatibility is separately opt-in with `CFMS_TEST_S3_WRITE=1` and a dedicated
   `CFMS_TEST_S3_BUCKET`; see `providers/test_s3_compatibility_integration.py`.
   Explicit opt-in without a bucket fails. CI supplies SeaweedFS 4.53, test-only
