@@ -4,6 +4,7 @@ from sqlalchemy.pool import SingletonThreadPool
 
 from include.config import paths
 from include.config.constants import DEFAULT_TOKEN_EXPIRY_SECONDS
+from include.config.validation import DatabasePoolPolicy
 from include.database import engine as engine_module
 from include.database.engine import create_database_engine, database_url
 
@@ -78,7 +79,59 @@ def test_database_url_rejects_unknown_database_type():
 
 
 @pytest.mark.unit
-def test_external_database_applies_default_options_without_pool_config(monkeypatch):
+@pytest.mark.parametrize(
+    ("config", "create_kwargs", "expected_echo", "expected_pool"),
+    [
+        pytest.param(
+            {
+                "type": "postgresql",
+                "host": "database.example",
+                "port": 5432,
+                "username": "cfms",
+                "password": "secret",
+                "name": "app_db",
+            },
+            {},
+            False,
+            DatabasePoolPolicy(),
+            id="postgresql-defaults",
+        ),
+        pytest.param(
+            {
+                "type": "postgresql",
+                "host": "database.example",
+                "port": 5432,
+                "username": "cfms",
+                "password": "secret",
+                "name": "app_db",
+                "pool": {"size": 3, "max_overflow": 4, "timeout_seconds": 0.5},
+            },
+            {"echo": True},
+            True,
+            DatabasePoolPolicy(size=3, max_overflow=4, timeout_seconds=0.5),
+            id="postgresql-custom-pool-and-echo",
+        ),
+        pytest.param(
+            {
+                "type": "mysql",
+                "host": "database.example",
+                "port": 3306,
+                "username": "cfms",
+                "password": "secret",
+                "name": "app_db",
+                "charset": "utf8mb4",
+                "pool": {"size": 8},
+            },
+            {},
+            False,
+            DatabasePoolPolicy(size=8),
+            id="mysql-partial-pool-uses-policy-defaults",
+        ),
+    ],
+)
+def test_external_database_engine_applies_recycle_pool_policy_and_options(
+    monkeypatch, config, create_kwargs, expected_echo, expected_pool
+):
     created = []
     expected_engine = object()
 
@@ -88,61 +141,18 @@ def test_external_database_applies_default_options_without_pool_config(monkeypat
 
     monkeypatch.setattr(engine_module, "create_engine", capture_create_engine)
 
-    result = engine_module.create_database_engine(
-        {
-            "type": "postgresql",
-            "host": "database.example",
-            "port": 5432,
-            "username": "cfms",
-            "password": "secret",
-            "name": "app_db",
-        }
-    )
+    result = engine_module.create_database_engine(config, **create_kwargs)
 
     assert result is expected_engine
     assert len(created) == 1
-    _, options = created[0]
-    assert options == {
-        "pool_recycle": DEFAULT_TOKEN_EXPIRY_SECONDS,
-        "execution_options": {"preserve_rowcount": True},
-    }
-
-
-@pytest.mark.unit
-def test_external_database_keeps_recycle_and_applies_pool_settings(monkeypatch):
-    created = []
-    expected_engine = object()
-
-    def capture_create_engine(url, **options):
-        created.append((url, options))
-        return expected_engine
-
-    monkeypatch.setattr(engine_module, "create_engine", capture_create_engine)
-
-    result = engine_module.create_database_engine(
-        {
-            "type": "postgresql",
-            "host": "database.example",
-            "port": 5432,
-            "username": "cfms",
-            "password": "secret",
-            "name": "app_db",
-            "pool": {"size": 3, "max_overflow": 4, "timeout_seconds": 0.5},
-        },
-        echo=True,
-    )
-
-    assert result is expected_engine
-    assert len(created) == 1
-    _, options = created[0]
-    assert options == {
-        "pool_recycle": DEFAULT_TOKEN_EXPIRY_SECONDS,
-        "echo": True,
-        "execution_options": {"preserve_rowcount": True},
-        "pool_size": 3,
-        "max_overflow": 4,
-        "pool_timeout": 0.5,
-    }
+    url, options = created[0]
+    assert url == database_url(config)
+    assert options["pool_recycle"] == DEFAULT_TOKEN_EXPIRY_SECONDS
+    assert options.get("echo", False) is expected_echo
+    assert options.get("execution_options", {}).get("preserve_rowcount") is True
+    assert options["pool_size"] == expected_pool.size
+    assert options["max_overflow"] == expected_pool.max_overflow
+    assert options["pool_timeout"] == expected_pool.timeout_seconds
 
 
 @pytest.mark.component
