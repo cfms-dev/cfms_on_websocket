@@ -76,15 +76,9 @@ class OIDCAuthenticationError(ValueError):
     pass
 
 
-def _as_plain(value: Any) -> Any:
-    if hasattr(value, "unwrap"):
-        return value.unwrap()
-    return value
-
-
 def _get_oidc_deployment_config() -> dict[str, Any]:
-    extensions_cfg = _as_plain(global_config.get("extensions", {})) or {}
-    oidc_cfg = _as_plain(extensions_cfg.get("oidc_sso", {})) or {}
+    extensions_cfg = global_config.get("extensions", {}) or {}
+    oidc_cfg = extensions_cfg.get("oidc_sso", {}) or {}
 
     issuer = str(oidc_cfg.get("issuer", "")).rstrip("/")
     client_id = str(oidc_cfg.get("client_id", ""))

@@ -66,19 +66,6 @@ from include.transport.multiplexing import FrameType, Stream
 logger = log.bind(name="conn")
 
 
-def _json_enc_hook(obj: Any) -> Any:
-    if isinstance(obj, str):
-        return str(obj)
-    if isinstance(obj, int):
-        return int(obj)
-    if isinstance(obj, float):
-        return float(obj)
-    raise NotImplementedError(f"Objects of type {type(obj).__name__} are not supported")
-
-
-_json_encoder = msgspec.json.Encoder(enc_hook=_json_enc_hook)
-
-
 class FileTaskConclusionCode(IntEnum):
     INVALID = 46000
     IN_PROGRESS = 46001
@@ -91,7 +78,7 @@ class FileTaskConclusionCode(IntEnum):
 def send_conclusion(
     stream: Stream, code: int, data: dict | None = None, message: str = ""
 ) -> None:
-    response_json = _json_encoder.encode(
+    response_json = msgspec.json.encode(
         {
             "code": code,
             "data": data if data is not None else {},

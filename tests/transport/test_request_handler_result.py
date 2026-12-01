@@ -4,7 +4,6 @@ from types import SimpleNamespace
 import pytest
 lazy import jwt
 lazy import msgspec
-lazy import tomlkit
 lazy from pydantic import Field, ValidationError, field_validator, model_validator
 lazy from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
@@ -712,45 +711,3 @@ def test_delete_totp_request_accepts_a_credential():
 def test_delete_totp_request_requires_a_credential(request_data):
     with pytest.raises(ValidationError, match="password"):
         RequestDeleteTotpHandler.request_model.model_validate(request_data)
-
-
-def test_send_conclusion_encodes_primitive_subclasses():
-    class CustomStr(str):
-        pass
-
-    class CustomInt(int):
-        pass
-
-    class CustomFloat(float):
-        pass
-
-    toml_doc = tomlkit.parse('name = "local"\ncount = 3\nratio = 1.5\n')
-    sent_frames = []
-    stream = SimpleNamespace(
-        send=lambda data, frame_type: sent_frames.append((data, frame_type))
-    )
-
-    send_conclusion(
-        stream,
-        200,
-        {
-            CustomStr("str_key"): CustomStr("ok"),
-            "int_val": CustomInt(7),
-            "float_val": CustomFloat(2.5),
-            "toml": toml_doc,
-        },
-        CustomStr("done"),
-    )
-
-    assert len(sent_frames) == 1
-    raw_data, frame_type = sent_frames[0]
-    assert frame_type is FrameType.CONCLUSION
-    decoded = msgspec.json.decode(raw_data)
-    assert decoded["code"] == 200
-    assert decoded["data"] == {
-        "str_key": "ok",
-        "int_val": 7,
-        "float_val": 2.5,
-        "toml": {"name": "local", "count": 3, "ratio": 1.5},
-    }
-    assert isinstance(decoded["timestamp"], float)
