@@ -50,8 +50,11 @@ def create_database_engine(
     """Create an engine with backend-specific locking read support.
 
     SQLite reserves its writer before native FOR UPDATE reads and initial
-    SAVEPOINTs. Ordinary reads retain legacy driver transaction behavior;
-    sessions continue to own commit and rollback.
+    SAVEPOINTs, and disables pysqlite's per-connection statement cache so
+    pooled connections never defer statement finalization onto another thread
+    while a concurrent writer holds the database lock. Ordinary reads retain
+    legacy driver transaction behavior; sessions continue to own commit and
+    rollback.
     """
     url = database_url(database_config)
     pool_policy = DatabasePoolPolicy.from_config({"database": database_config})
@@ -69,6 +72,7 @@ def create_database_engine(
                 connect_args={
                     "timeout": 30,
                     "autocommit": sqlite3.LEGACY_TRANSACTION_CONTROL,
+                    "cached_statements": 0,
                 },
                 echo=echo,
                 execution_options={"preserve_rowcount": True},

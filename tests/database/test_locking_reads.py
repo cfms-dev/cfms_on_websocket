@@ -1,5 +1,6 @@
 import sqlite3
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -246,3 +247,66 @@ def test_locking_reads_preserve_soft_delete_filter(sqlite_engine_factory, tmp_pa
             select(Document).with_for_update().execution_options(include_deleted=True)
         ).all()
         assert {document.id for document in all_documents} == {"live", "deleted"}
+
+
+def test_pooled_connection_reuse_across_threads_does_not_deadlock_locking_read(
+    sqlite_engine_factory: SqliteEngineFactory, tmp_path: Path
+):
+    database = sqlite_engine_factory(
+        tmp_path / "cross_thread_reuse.db", timeout_seconds=1
+    )
+    _LockingBase.metadata.create_all(database)
+    factory = sessionmaker(bind=database)
+    with factory.begin() as session:
+        session.add(_Item(id=1, value=0))
+
+    writer_ready = threading.Event()
+    competitor_entering_lock = threading.Event()
+
+    @event.listens_for(database, "before_cursor_execute")
+    def observe_competitor_lock(_conn, _cursor, statement, _params, _context, _many):
+        if (
+            threading.current_thread().name == "competitor"
+            and statement == "BEGIN IMMEDIATE"
+        ):
+            competitor_entering_lock.set()
+
+    def writer() -> int:
+        threading.current_thread().name = "writer"
+        with database.connect() as warmed:
+            warmed_driver = warmed.connection.driver_connection
+            for index in range(140):
+                warmed.exec_driver_sql(f"SELECT {index}").fetchall()
+
+        with database.connect() as parked, factory.begin() as session:
+            item = session.get(_Item, 1, with_for_update=True)
+            assert item is not None
+            parked.close()
+            writer_ready.set()
+            assert competitor_entering_lock.wait(3)
+            deadline = time.monotonic() + 0.05
+            while time.monotonic() < deadline:
+                _ = [i for i in range(100)]
+            item.value = 1
+        return id(warmed_driver)
+
+    def competitor() -> tuple[int, int]:
+        threading.current_thread().name = "competitor"
+        assert writer_ready.wait(3)
+        with factory.begin() as session:
+            item = session.get(_Item, 1, with_for_update=True)
+            assert item is not None
+            driver_id = id(session.connection().connection.driver_connection)
+            return driver_id, item.value
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            writer_future = workers.submit(writer)
+            competitor_future = workers.submit(competitor)
+            warmed_driver_id = writer_future.result(timeout=5)
+            competitor_driver_id, observed_value = competitor_future.result(timeout=5)
+    finally:
+        event.remove(database, "before_cursor_execute", observe_competitor_lock)
+
+    assert competitor_driver_id == warmed_driver_id
+    assert observed_value == 1

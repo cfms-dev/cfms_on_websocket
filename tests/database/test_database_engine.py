@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 from sqlalchemy.engine import URL
 from sqlalchemy.pool import SingletonThreadPool
@@ -153,6 +155,48 @@ def test_external_database_engine_applies_recycle_pool_policy_and_options(
     assert options["pool_size"] == expected_pool.size
     assert options["max_overflow"] == expected_pool.max_overflow
     assert options["pool_timeout"] == expected_pool.timeout_seconds
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("file_value", "expects_pool_options"),
+    [
+        pytest.param("runtime.db", True, id="file-sqlite"),
+        pytest.param(":memory:", False, id="memory-sqlite"),
+    ],
+)
+def test_sqlite_engine_configures_connect_args_without_statement_cache(
+    monkeypatch, tmp_path, file_value, expects_pool_options
+):
+    created = []
+    expected_engine = object()
+
+    def capture_create_engine(url, **options):
+        created.append((url, options))
+        return expected_engine
+
+    monkeypatch.setattr(paths, "EXECUTABLE_ABSPATH", tmp_path)
+    monkeypatch.setattr(engine_module, "create_engine", capture_create_engine)
+    monkeypatch.setattr(
+        engine_module.event,
+        "listens_for",
+        lambda _target, _identifier: lambda fn: fn,
+    )
+
+    config = {"type": "sqlite", "file": file_value}
+    result = engine_module.create_database_engine(config)
+
+    assert result is expected_engine
+    assert len(created) == 1
+    url, options = created[0]
+    assert url == database_url(config)
+    assert options["connect_args"] == {
+        "timeout": 30,
+        "autocommit": sqlite3.LEGACY_TRANSACTION_CONTROL,
+        "cached_statements": 0,
+    }
+    assert options.get("execution_options", {}).get("preserve_rowcount") is True
+    assert ("pool_size" in options) is expects_pool_options
 
 
 @pytest.mark.component
