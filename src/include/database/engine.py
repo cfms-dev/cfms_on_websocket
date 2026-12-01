@@ -47,15 +47,7 @@ def create_database_engine(
     *,
     echo: bool = False,
 ) -> Engine:
-    """Create an engine with backend-specific locking read support.
-
-    SQLite reserves its writer before native FOR UPDATE reads and initial
-    SAVEPOINTs, and disables pysqlite's per-connection statement cache so
-    pooled connections never defer statement finalization onto another thread
-    while a concurrent writer holds the database lock. Ordinary reads retain
-    legacy driver transaction behavior; sessions continue to own commit and
-    rollback.
-    """
+    """Create a SQLAlchemy engine configured for the database backend."""
     url = database_url(database_config)
     pool_policy = DatabasePoolPolicy.from_config({"database": database_config})
     pool_options = {
@@ -63,6 +55,7 @@ def create_database_engine(
         "max_overflow": pool_policy.max_overflow,
         "pool_timeout": pool_policy.timeout_seconds,
     }
+
     match url.get_backend_name():
         case "sqlite":
             if url.database == ":memory:":
@@ -72,6 +65,7 @@ def create_database_engine(
                 connect_args={
                     "timeout": 30,
                     "autocommit": sqlite3.LEGACY_TRANSACTION_CONTROL,
+                    # FIXME: See https://github.com/python/cpython/issues/162919
                     "cached_statements": 0,
                 },
                 echo=echo,
