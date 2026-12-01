@@ -36,6 +36,7 @@
 ## Commit conventions
 - When the required changes are substantial, commit them in stages where appropriate to avoid difficulties during subsequent reviews.
 - Clearly specify the contents of this submission, ensuring no necessary information is omitted.
+- When making changes worth recording (such as user-visible features, behavioral changes, or bug fixes), consider adding a Towncrier fragment under `changelog.d/` (see `changelog.d/README.md`).
 
 ## Testing instructions
 - Assert response status codes and structured data (such as error types, field locations, identifiers, and persisted state). Never match response message text, including `message`, validation error `msg`, or messages carried by authentication results, using equality, substrings, regular expressions, message constants, or whole-response comparisons. Message text is not a stable contract and may only be included in failure diagnostics.
