@@ -9,9 +9,27 @@ Changes for the next release are collected as
 
 ## Unreleased
 
-<small>[Compare with latest](https://github.com/cfms-dev/cfms_on_websocket/compare/v0.15.0...HEAD)</small>
+<small>[Compare with latest](https://github.com/cfms-dev/cfms_on_websocket/compare/v0.16.0...HEAD)</small>
 
 <!-- towncrier release notes start -->
+
+## [v0.16.0](https://github.com/cfms-dev/cfms_on_websocket/releases/tag/v0.16.0) - 2026-12-05
+
+<small>[Compare with previous release](https://github.com/cfms-dev/cfms_on_websocket/compare/v0.15.0...v0.16.0)</small>
+
+### Added
+
+- Add a test matrix for free-threaded Python versions.
+- Emit 21-bit CACL `effective_mask` bitmasks across file, directory, search, revision, creation, and DACL endpoints in Protocol 32.
+
+### Changed
+
+- Convert `GlobalConfig` into a standard dictionary using `unwrap()` so that `msgspec` can encode it using native types.
+
+### Fixed
+
+- Prevent SQLite pooled connections from retaining cached statements that could delay finalization across threads during locking reads.
+
 
 ## [v0.15.0](https://github.com/cfms-dev/cfms_on_websocket/releases/tag/v0.15.0) - 2026-11-26
 

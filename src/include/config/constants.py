@@ -29,7 +29,7 @@ __all__ = [
 
 from include.config.version import Version
 
-CORE_VERSION = Version("0.15.0")
+CORE_VERSION = Version("0.16.0")
 PROTOCOL_VERSION = 32
 
 # Event bus channels
